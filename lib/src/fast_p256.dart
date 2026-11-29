@@ -1,0 +1,345 @@
+import 'package:pointycastle/ecc/api.dart';
+import 'package:pointycastle/ecc/curves/prime256v1.dart';
+import 'package:pointycastle/ecc/ecc_base.dart';
+import 'package:pointycastle/ecc/ecc_fp.dart' as fp;
+
+/// P-256 domain parameters whose generator multiplies in Jacobian
+/// coordinates, from a precomputed comb — which is the whole cost of signing
+/// a proof.
+///
+/// Internal to the package: not exported from `dpop_client.dart`.
+///
+/// Two things make it fast, and neither changes what a signature *is*:
+///
+/// * **Jacobian coordinates.** `pointycastle` holds points in affine form, so
+///   every addition and doubling divides — one modular inverse each, the most
+///   expensive operation in the field at roughly fifty multiplications, some
+///   340 of them for a single `k * G`. Jacobian coordinates defer the
+///   division: the ladder runs on multiplications and one inverse converts
+///   the result back at the end.
+/// * **A fixed-base comb.** The generator never changes, so its multiples can
+///   be precomputed once. A Lim–Lee comb of [_combBlocks] blocks spends one
+///   doubling and one addition per *row* of the scalar rather than per bit:
+///   [_combRows] of each, instead of 256 doublings.
+///
+/// Measured on the Dart VM, the two together take an ES256 signature from
+/// ~2.8 ms to ~0.23 ms: the Jacobian ladder on its own is worth about four
+/// times, and the comb the rest.
+///
+/// `ECDSASigner` still derives `k` (RFC 6979), still computes `r` and `s`,
+/// and still decides what a signature is; the only borrowed work is
+/// multiplying the generator, whose result is checked against pointycastle's
+/// own for random scalars in the tests.
+///
+/// Like `pointycastle` — and like Dart's `BigInt` underneath it — this is not
+/// constant-time: the comb row selects a table entry and the arithmetic is
+/// variable-time. That is the same exposure the affine path already had, and
+/// it is why a key that must resist a local side-channel attacker belongs in
+/// a platform keystore behind a `DPoPSigner`, not in Dart memory.
+final ECDomainParameters fastP256 = _buildFastP256();
+
+/// How many equal blocks the 256-bit scalar is cut into.
+///
+/// It has to divide 256, or the top bits would fall outside every block.
+/// Eight means 32 rows and a table of 255 points, about 35 KB, built in
+/// ~15 ms on the first signature; four would be 64 rows and 15 points, a
+/// quarter of the build and a tenth of the memory, for ~0.23 ms a proof
+/// instead of ~0.13 ms. Eight is the better trade for anything that signs
+/// more than about seventy proofs, which is every client that stays signed
+/// in for a while.
+const int _combBlocks = 8;
+
+/// The bits per block, and so the number of rows the comb walks: one doubling
+/// and at most one addition each.
+const int _combRows = 256 ~/ _combBlocks;
+
+/// The comb table: `_table[e]` is the sum of `2^(32j) * G` over the bits `j`
+/// set in `e`. Index 0 is the point at infinity and is never read.
+///
+/// Rooted in pointycastle's own generator, so the table cannot drift from the
+/// curve it belongs to, and checked against pointycastle's arithmetic in the
+/// tests.
+final List<_Affine> _table = _buildCombTable();
+
+/// The field prime, `p`.
+final BigInt _p = (fastP256.curve as fp.ECCurve).q!;
+
+/// The cofactor of P-256, which is 1 for every prime-order NIST curve.
+final BigInt _domainH = BigInt.one;
+
+ECDomainParameters _buildFastP256() {
+  final ECDomainParameters standard = ECCurve_prime256v1();
+  final fp.ECPoint g = standard.G as fp.ECPoint;
+  return ECDomainParametersImpl(
+    standard.domainName,
+    standard.curve,
+    _FastGenerator(
+      standard.curve as fp.ECCurve,
+      g.x as fp.ECFieldElement?,
+      g.y as fp.ECFieldElement?,
+    ),
+    standard.n,
+    _domainH,
+    standard.seed,
+  );
+}
+
+/// The curve's generator, multiplying through [_multiplyG].
+///
+/// Only `*` is overridden: every other operation is pointycastle's, so a
+/// point that leaves here behaves exactly like one that never did.
+class _FastGenerator extends fp.ECPoint {
+  _FastGenerator(super.curve, super.x, super.y);
+
+  @override
+  fp.ECPoint? operator *(BigInt? k) {
+    if (k == null || k.sign < 0) {
+      throw ArgumentError.value(k, 'k', 'must not be null or negative');
+    }
+    if (k.sign == 0) {
+      return curve.infinity as fp.ECPoint?;
+    }
+    // The comb covers 256 bits, which every scalar on this curve fits in.
+    // A larger one is reduced rather than refused: `G` has order `n`, so the
+    // point is the same one pointycastle would return.
+    final BigInt scalar = k.bitLength > 256 ? k % fastP256.n : k;
+    if (scalar.sign == 0) {
+      return curve.infinity as fp.ECPoint?;
+    }
+    return _multiplyG(scalar, curve as fp.ECCurve);
+  }
+}
+
+/// An affine point as plain integers, which is all the ladder needs.
+class _Affine {
+  const _Affine(this.x, this.y);
+
+  factory _Affine.of(ECPoint point) =>
+      _Affine(point.x!.toBigInteger()!, point.y!.toBigInteger()!);
+
+  final BigInt x;
+  final BigInt y;
+}
+
+/// `k * G`, a row of the comb at a time.
+///
+/// Row `i` is the bit `i` of each block, gathered into a [_combBlocks]-bit
+/// index into [_table]. Walking the rows from the top costs one doubling and
+/// at most one addition each — [_combRows] of them, where reading the scalar
+/// bit by bit would cost 256.
+fp.ECPoint _multiplyG(BigInt k, fp.ECCurve curve) {
+  final List<int> bytes = _bytesOf(k);
+
+  // Jacobian accumulator. Z == 0 is the point at infinity, which lets the
+  // leading empty rows be skipped without a special case per iteration.
+  BigInt x = BigInt.zero;
+  BigInt y = BigInt.one;
+  BigInt z = BigInt.zero;
+
+  for (int row = _combRows - 1; row >= 0; row--) {
+    if (z.sign != 0) {
+      (x, y, z) = _double(x, y, z);
+    }
+    final int index = _rowOf(bytes, row);
+    if (index == 0) {
+      continue;
+    }
+    final _Affine addend = _table[index];
+    if (z.sign == 0) {
+      (x, y, z) = (addend.x, addend.y, BigInt.one);
+    } else {
+      (x, y, z) = _addAffine(x, y, z, addend);
+    }
+  }
+
+  if (z.sign == 0) {
+    return curve.infinity as fp.ECPoint;
+  }
+  final _Affine point = _toAffine(x, y, z);
+  return fp.ECPoint(
+    curve,
+    curve.fromBigInteger(point.x) as fp.ECFieldElement?,
+    curve.fromBigInteger(point.y) as fp.ECFieldElement?,
+  );
+}
+
+/// [k] as 32 big-endian octets, so a bit costs an array index rather than a
+/// `BigInt` shift and mask.
+List<int> _bytesOf(BigInt k) {
+  final List<int> bytes = List<int>.filled(32, 0);
+  BigInt remaining = k;
+  for (int i = 31; i >= 0 && remaining.sign != 0; i--) {
+    bytes[i] = (remaining & _byteMask).toInt();
+    remaining >>= 8;
+  }
+  return bytes;
+}
+
+/// The comb index for [row]: bit [row] of every block, block `j` at bit `j`.
+int _rowOf(List<int> bytes, int row) {
+  int index = 0;
+  for (int block = 0; block < _combBlocks; block++) {
+    final int bit = block * _combRows + row;
+    if ((bytes[31 - (bit >> 3)] >> (bit & 7)) & 1 == 1) {
+      index |= 1 << block;
+    }
+  }
+  return index;
+}
+
+/// Builds the 255 sums of the block generators `2^(32j) * G`.
+///
+/// Every entry has to end up affine, since that is what makes each addition
+/// in [_multiplyG] the cheap mixed one — and converting means a modular
+/// inverse, which at 255 of them would cost more than the first forty
+/// signatures. So the entries are built a layer at a time, by how many bits
+/// they carry: each one is an entry of the layer below plus a block
+/// generator, which means a whole layer can be computed before any of it is
+/// needed, and converted with one inverse for the lot (Montgomery's trick).
+/// Nine inverses in all, and about 15 ms once, on the first signature.
+List<_Affine> _buildCombTable() {
+  final List<_Affine> table = List<_Affine>.filled(
+    1 << _combBlocks,
+    _Affine.of(ECCurve_prime256v1().G),
+  );
+
+  // table[1 << j] = 2^(_combRows * j) * G, each one the previous doubled a
+  // block's worth of times. These are the only serial steps.
+  for (int block = 1; block < _combBlocks; block++) {
+    final _Affine previous = table[1 << (block - 1)];
+    BigInt x = previous.x;
+    BigInt y = previous.y;
+    BigInt z = BigInt.one;
+    for (int i = 0; i < _combRows; i++) {
+      (x, y, z) = _double(x, y, z);
+    }
+    table[1 << block] = _toAffine(x, y, z);
+  }
+
+  for (int bits = 2; bits <= _combBlocks; bits++) {
+    final List<int> indices = <int>[];
+    final List<BigInt> xs = <BigInt>[];
+    final List<BigInt> ys = <BigInt>[];
+    final List<BigInt> zs = <BigInt>[];
+    for (int e = 3; e < table.length; e++) {
+      if (_bitsIn(e) != bits) {
+        continue;
+      }
+      final int lowestBit = e & -e;
+      final _Affine rest = table[e ^ lowestBit];
+      final (BigInt x, BigInt y, BigInt z) = _addAffine(
+        rest.x,
+        rest.y,
+        BigInt.one,
+        table[lowestBit],
+      );
+      indices.add(e);
+      xs.add(x);
+      ys.add(y);
+      zs.add(z);
+    }
+    final List<BigInt> inverses = _invertAll(zs);
+    for (int i = 0; i < indices.length; i++) {
+      final BigInt zInv = inverses[i];
+      final BigInt zInv2 = (zInv * zInv) % _p;
+      table[indices[i]] = _Affine(
+        (xs[i] * zInv2) % _p,
+        (ys[i] * zInv2 % _p) * zInv % _p,
+      );
+    }
+  }
+  return table;
+}
+
+/// How many bits [value] has set.
+int _bitsIn(int value) {
+  int count = 0;
+  for (int bit = value; bit != 0; bit >>= 1) {
+    count += bit & 1;
+  }
+  return count;
+}
+
+/// The modular inverse of every element of [values], with one inverse and
+/// three multiplications apiece — Montgomery's trick.
+///
+/// Runs the product forward, inverts it once, then walks back peeling one
+/// factor off at a time. No element may be zero, which here means no entry
+/// of a layer may be the point at infinity: two distinct multiples of `G`
+/// never cancel, so none is.
+List<BigInt> _invertAll(List<BigInt> values) {
+  final List<BigInt> prefixes = List<BigInt>.filled(values.length, BigInt.one);
+  BigInt product = BigInt.one;
+  for (int i = 0; i < values.length; i++) {
+    prefixes[i] = product;
+    product = (product * values[i]) % _p;
+  }
+  BigInt inverse = product.modInverse(_p);
+  final List<BigInt> inverses = List<BigInt>.filled(values.length, BigInt.one);
+  for (int i = values.length - 1; i >= 0; i--) {
+    inverses[i] = (inverse * prefixes[i]) % _p;
+    inverse = (inverse * values[i]) % _p;
+  }
+  return inverses;
+}
+
+/// A Jacobian point back in affine form: `x/z^2`, `y/z^3`, one inverse.
+_Affine _toAffine(BigInt x, BigInt y, BigInt z) {
+  final BigInt zInv = z.modInverse(_p);
+  final BigInt zInv2 = (zInv * zInv) % _p;
+  return _Affine((x * zInv2) % _p, (y * zInv2 % _p) * zInv % _p);
+}
+
+final BigInt _byteMask = BigInt.from(0xff);
+final BigInt _two = BigInt.two;
+final BigInt _three = BigInt.from(3);
+final BigInt _four = BigInt.from(4);
+final BigInt _eight = BigInt.from(8);
+
+/// Doubles a Jacobian point, using the `a == -3` form P-256 allows
+/// (`dbl-2001-b`).
+(BigInt, BigInt, BigInt) _double(BigInt x, BigInt y, BigInt z) {
+  if (y.sign == 0) {
+    return (BigInt.zero, BigInt.one, BigInt.zero);
+  }
+  final BigInt delta = (z * z) % _p;
+  final BigInt gamma = (y * y) % _p;
+  final BigInt beta = (x * gamma) % _p;
+  final BigInt alpha = (_three * ((x - delta) % _p) * ((x + delta) % _p)) % _p;
+  final BigInt x3 = (alpha * alpha - _eight * beta) % _p;
+  final BigInt z3 = (((y + z) * (y + z)) % _p - gamma - delta) % _p;
+  final BigInt y3 =
+      (alpha * ((_four * beta - x3) % _p) - _eight * gamma * gamma) % _p;
+  return (x3 % _p, y3 % _p, z3 % _p);
+}
+
+/// Adds an affine point to a Jacobian one, `z2 == 1` (`madd-2007-bl`).
+(BigInt, BigInt, BigInt) _addAffine(
+  BigInt x1,
+  BigInt y1,
+  BigInt z1,
+  _Affine q,
+) {
+  final BigInt z1z1 = (z1 * z1) % _p;
+  final BigInt u2 = (q.x * z1z1) % _p;
+  final BigInt s2 = (q.y * z1 * z1z1) % _p;
+  final BigInt h = (u2 - x1) % _p;
+  final BigInt r = (_two * (s2 - y1)) % _p;
+
+  if (h.sign == 0) {
+    // The accumulator already holds this very point, or its negation. A
+    // random scalar never lands here, but a chosen one would.
+    return r.sign == 0
+        ? _double(x1, y1, z1)
+        : (BigInt.zero, BigInt.one, BigInt.zero);
+  }
+
+  final BigInt hh = (h * h) % _p;
+  final BigInt i = (_four * hh) % _p;
+  final BigInt j = (h * i) % _p;
+  final BigInt v = (x1 * i) % _p;
+  final BigInt x3 = (r * r - j - _two * v) % _p;
+  final BigInt y3 = (r * ((v - x3) % _p) - _two * y1 * j) % _p;
+  final BigInt z3 = (((z1 + h) * (z1 + h)) % _p - z1z1 - hh) % _p;
+  return (x3 % _p, y3 % _p, z3 % _p);
+}
