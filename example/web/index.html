@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dpop_client — DPoP proofs for Dart</title>
+<meta name="description" content="Generate a P-256 key and sign RFC 9449 DPoP proof JWTs in the browser, with the dpop_client Dart package.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>&#128273;</text></svg>">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --fg: #16181d;
+    --muted: #5b6472;
+    --line: #dfe3ea;
+    --panel: #f6f7f9;
+    --accent: #0175c2;
+    --bad: #b3261e;
+    --ok: #1b7f4b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a;
+      --fg: #e6e8ec;
+      --muted: #9aa3b2;
+      --line: #2a2f38;
+      --panel: #1b1e24;
+      --accent: #4ec0ff;
+      --bad: #ff8a80;
+      --ok: #6ee7a8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 2rem 1rem 4rem;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 56rem; margin: 0 auto; }
+  h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
+  p.lede { color: var(--muted); margin: 0 0 1rem; }
+  a { color: var(--accent); }
+  .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
+  label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .2rem; }
+  input, select, textarea, button {
+    font: inherit;
+    color: var(--fg);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: .5rem .6rem;
+  }
+  textarea { width: 100%; min-height: 6.5rem; resize: vertical; }
+  .grow { flex: 1 1 18rem; }
+  button {
+    background: var(--accent);
+    border-color: transparent;
+    color: #fff;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  button.secondary { background: var(--panel); color: var(--fg); border-color: var(--line); }
+  button[disabled] { opacity: .5; cursor: progress; }
+  pre {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: .8rem;
+    overflow-x: auto;
+    font-size: .82rem;
+    margin: .4rem 0 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  code { font-size: .9em; }
+  .note { color: var(--muted); font-size: .85rem; }
+  .error { color: var(--bad); font-weight: 600; }
+  .ok { color: var(--ok); }
+  footer { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+  .badges a { margin-right: .5rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>dpop_client</h1>
+  <p class="lede">
+    DPoP proof JWTs for Dart, as specified by
+    <a href="https://www.rfc-editor.org/rfc/rfc9449">RFC 9449</a>. Everything
+    below runs in your browser, compiled from the package itself with
+    <code>dart compile js</code> — no key and no token leaves this page.
+  </p>
+  <p class="badges">
+    <a href="https://pub.dev/packages/dpop_client"><img alt="pub package" src="https://img.shields.io/pub/v/dpop_client.svg"></a>
+    <a href="https://github.com/CtrlAltDevelop/dpop_client">Source on GitHub</a>
+  </p>
+
+  <h2>1. The key</h2>
+  <p class="note">
+    Generated once per installation and persisted as a PEM or a JWK, whichever
+    your storage prefers. The public half is derived from the private scalar,
+    so only the one private string has to be kept.
+  </p>
+  <div class="row">
+    <button id="generate" disabled>Generate a P-256 key</button>
+    <span id="keyStatus" class="note">loading the package…</span>
+  </div>
+  <label for="pem" style="margin-top:.8rem">Private key — paste your own to sign with it, as a PEM or as a JWK</label>
+  <textarea id="pem" spellcheck="false" placeholder="-----BEGIN EC PRIVATE KEY-----"></textarea>
+  <p class="note">
+    The same key as a private JWK, which is what
+    <code>crypto.subtle.exportKey('jwk', …)</code> gives and what storage
+    holding JSON wants. Paste either form above:
+  </p>
+  <pre id="privateJwk">—</pre>
+  <p class="note">Thumbprint (<code>jkt</code>), the value an authorization server binds a token to:</p>
+  <pre id="thumbprint">—</pre>
+
+  <h2>2. The request</h2>
+  <div class="row">
+    <div>
+      <label for="method">Method</label>
+      <select id="method">
+        <option>GET</option><option selected>POST</option><option>PUT</option>
+        <option>PATCH</option><option>DELETE</option>
+      </select>
+    </div>
+    <div class="grow">
+      <label for="url">URL — pass it exactly as you will send it</label>
+      <input id="url" class="grow" style="width:100%" value="https://api.example.com/v1/orders?limit=20&amp;lang=en">
+    </div>
+  </div>
+  <div class="row" style="margin-top:.6rem">
+    <div class="grow">
+      <label for="token">Access token — adds the <code>ath</code> claim; leave empty for the token request</label>
+      <input id="token" class="grow" style="width:100%" value="stub.access.token">
+    </div>
+  </div>
+  <div class="row" style="margin-top:.6rem">
+    <div class="grow">
+      <label for="nonce">Server nonce — what a <code>401 use_dpop_nonce</code> would hand back</label>
+      <input id="nonce" class="grow" style="width:100%" value="eyJ7S_zG.eyJIOjki.hSfMzSHA">
+    </div>
+    <button id="issue" class="secondary">Issue it to the nonce store</button>
+  </div>
+  <p id="nonceStatus" class="note">The store holds one nonce per origin; the client adds it to every proof for that origin.</p>
+
+  <div class="row" style="margin-top:.8rem">
+    <button id="sign" disabled>Sign a proof</button>
+    <span id="timing" class="note"></span>
+  </div>
+  <p class="note">
+    That timing is <code>dart compile js</code> arithmetic on
+    <code>BigInt</code>, which the browser runs an order of magnitude slower
+    than the Dart VM — the same proof takes well under a millisecond on a
+    server or in a Flutter app. On the web, keep the key in WebCrypto and sign
+    through a <code>DPoPSigner</code> instead: it is both faster and
+    unextractable.
+  </p>
+
+  <h2>3. The proof</h2>
+  <p class="note">JWT header — the public key travels with every proof:</p>
+  <pre id="header">—</pre>
+  <p class="note">Claims — note that <code>htu</code> has lost the query string, as §4.2 requires:</p>
+  <pre id="payload">—</pre>
+  <p class="note">Headers to add to the request — the token goes under the <code>DPoP</code> scheme, not <code>Bearer</code>:</p>
+  <pre id="headers">—</pre>
+  <p class="note">The signed token:</p>
+  <pre id="proofToken">—</pre>
+
+  <footer>
+    <p class="note">
+      <code>dart pub add dpop_client</code> ·
+      <a href="https://pub.dev/documentation/dpop_client/latest/">API docs</a> ·
+      AGPL-3.0-only
+    </p>
+  </footer>
+</main>
+
+<script defer src="main.dart.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const show = (id, value) =>
+    ($(id).textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+
+  function generate() {
+    const key = JSON.parse(dpopGenerateKey());
+    $('pem').value = key.privateKeyPem;
+    show('privateJwk', key.privateJwk);
+    show('thumbprint', key.thumbprint);
+    $('keyStatus').textContent = 'generated in this tab, never sent anywhere';
+    sign();
+  }
+
+  function sign() {
+    const result = JSON.parse(
+      dpopCreateProof($('pem').value, $('url').value, $('method').value, $('token').value),
+    );
+    if (result.error) {
+      show('header', result.error);
+      $('header').classList.add('error');
+      ['payload', 'headers', 'proofToken'].forEach((id) => show(id, '—'));
+      $('timing').textContent = '';
+      return;
+    }
+    $('header').classList.remove('error');
+    show('header', result.header);
+    show('payload', result.payload);
+    show('headers', result.headers);
+    show('proofToken', result.token);
+    show('thumbprint', result.thumbprint);
+    $('timing').textContent = `signed in ${(result.microseconds / 1000).toFixed(1)} ms in this browser`;
+  }
+
+  function issueNonce() {
+    const result = JSON.parse(dpopIssueNonce($('url').value, $('nonce').value));
+    $('nonceStatus').textContent = result.isNew
+      ? `stored "${result.nonce}" for this origin — a client retries once on a nonce it has not tried`
+      : 'the server repeated a nonce already held, so there is nothing to retry against';
+    sign();
+  }
+
+  function dpopOnReady() {
+    $('generate').disabled = false;
+    $('sign').disabled = false;
+    $('keyStatus').textContent = 'nothing generated yet';
+    $('generate').addEventListener('click', generate);
+    $('sign').addEventListener('click', sign);
+    $('issue').addEventListener('click', issueNonce);
+    ['url', 'method', 'token'].forEach((id) =>
+      $(id).addEventListener('change', () => $('pem').value && sign()),
+    );
+    generate();
+  }
+</script>
+</body>
+</html>
