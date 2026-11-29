@@ -107,6 +107,118 @@ class DPoPKeyPair implements DPoPSigner {
     return DPoPKeyPair(privateKey: privateKey, publicKey: publicKey);
   }
 
+  /// Restores a key pair from a private JWK, the form
+  /// [RFC 7518 §6.2.2](https://www.rfc-editor.org/rfc/rfc7518#section-6.2.2)
+  /// gives an EC private key.
+  ///
+  /// This is what `crypto.subtle.exportKey('jwk', …)` produces in a browser,
+  /// what a JOSE library in another language hands you, and the easier of the
+  /// two shapes to keep in storage that holds JSON. The counterpart to
+  /// persisting [privateJwk]; [fromPrivateKeyPem] is the same thing for a PEM.
+  ///
+  /// Only `kty`, `crv`, `d`, `x` and `y` are read. Anything else a key export
+  /// carries — `ext`, `key_ops`, `kid`, `use`, `alg` — is ignored, so an
+  /// exported WebCrypto key can be passed through as it arrives.
+  ///
+  /// `x` and `y` are optional, since the public half is derived from `d`
+  /// either way. When they are there they are **checked**: a JWK whose
+  /// coordinates do not belong to its `d` is refused rather than used to
+  /// publish a key that cannot verify its own signatures.
+  ///
+  /// Throws a [FormatException] if [jwk] is not a readable P-256 private key
+  /// — a missing or unparseable `d`, a scalar out of range, another curve —
+  /// and an [ArgumentError] if `x` or `y` contradicts `d`.
+  factory DPoPKeyPair.fromPrivateJwk(Map<String, Object?> jwk) {
+    final String kty = _member(jwk, 'kty') ?? '';
+    final String crv = _member(jwk, 'crv') ?? '';
+    if (kty != 'EC' || crv != 'P-256') {
+      throw FormatException(
+        'JWK is kty "$kty", crv "$crv"; this package signs DPoP proofs with '
+        'ES256 over P-256 only.',
+      );
+    }
+
+    final String? d = _member(jwk, 'd');
+    if (d == null || d.isEmpty) {
+      throw const FormatException(
+        'JWK carries no "d" member, so it is a public key. Pass the private '
+        'half, or use dpopThumbprint for a public one.',
+      );
+    }
+
+    final ECDomainParameters parameters = p256();
+    final BigInt scalar = _os2ipBase64Url(d, 'd');
+    if (scalar == BigInt.zero || scalar >= parameters.n) {
+      throw const FormatException(
+        'JWK "d" is out of range for P-256; it must be a scalar in [1, n).',
+      );
+    }
+
+    // The generator times a scalar in [1, n) is never the point at
+    // infinity, so the null `pointycastle` allows for cannot arrive.
+    final ECPoint derived = (parameters.G * scalar)!;
+    final String? x = _member(jwk, 'x');
+    final String? y = _member(jwk, 'y');
+    if (x != null && y != null) {
+      final bool matches =
+          _os2ipBase64Url(x, 'x') == derived.x!.toBigInteger() &&
+          _os2ipBase64Url(y, 'y') == derived.y!.toBigInteger();
+      if (!matches) {
+        throw ArgumentError.value(
+          <String>['x', 'y'],
+          'jwk',
+          'coordinates do not belong to the private scalar "d". Proofs signed '
+              'with this pair would publish a key that cannot verify them.',
+        );
+      }
+    }
+
+    return DPoPKeyPair(
+      privateKey: ECPrivateKey(scalar, parameters),
+      publicKey: ECPublicKey(derived, parameters),
+    );
+  }
+
+  /// A JWK member as a string, or `null` when it is absent.
+  ///
+  /// Throws a [FormatException] for a member that is present but not a
+  /// string, which is what a JWK decoded from JSON with the wrong shape
+  /// gives — a number for `kty`, a nested object for `d`.
+  static String? _member(Map<String, Object?> jwk, String name) {
+    final Object? value = jwk[name];
+    if (value == null) {
+      return null;
+    }
+    if (value is! String) {
+      throw FormatException('JWK member "$name" is not a string.');
+    }
+    return value;
+  }
+
+  /// A base64url JWK field as the integer it encodes.
+  ///
+  /// JOSE writes these fixed-width — 32 octets on P-256 — and this package
+  /// does too, but a shorter one from a minimal-length encoder is read all
+  /// the same. Padding is optional, as it is throughout JOSE.
+  static BigInt _os2ipBase64Url(String value, String name) {
+    final Uint8List octets;
+    try {
+      octets = base64Url.decode(base64Url.normalize(value));
+    } on FormatException catch (error) {
+      throw FormatException(
+        'JWK member "$name" is not base64url: '
+        '${error.message}',
+      );
+    }
+    if (octets.isEmpty || octets.length > p256FieldBytes) {
+      throw FormatException(
+        'JWK member "$name" is ${octets.length} octets; a P-256 field element '
+        'is at most $p256FieldBytes.',
+      );
+    }
+    return os2ip(octets);
+  }
+
   /// The signing half. Never leaves the device.
   final ECPrivateKey privateKey;
 
@@ -125,6 +237,27 @@ class DPoPKeyPair implements DPoPSigner {
   /// and `alg` hints. Safe to log. The map is unmodifiable, since it is shared
   /// by every proof this key signs.
   late final Map<String, String> jwk = _buildJwk();
+
+  /// The **whole key pair** as a JWK, private scalar included — the form
+  /// RFC 7518 §6.2.2 gives an EC private key, and the counterpart to
+  /// [fromPrivateJwk].
+  ///
+  /// This is [jwk] plus `d`, so it is a drop-in for storage that holds JSON
+  /// rather than PEM, and it imports straight into `crypto.subtle.importKey`
+  /// or a JOSE library elsewhere. Like [privateKeyPem], it belongs in the
+  /// platform keystore and nowhere else: never log it, never put it in a
+  /// header, and never hand it to [dpopThumbprint], which refuses a JWK
+  /// carrying `d` precisely because a private key reaching that code is a
+  /// sign something upstream went wrong.
+  ///
+  /// [jwk] — no `d` — is the one that is safe to publish, and the one every
+  /// proof carries.
+  late final Map<String, String> privateJwk = Map<String, String>.unmodifiable(
+    <String, String>{
+      ...jwk,
+      'd': base64UrlUnpadded(i2osp(privateKey.d!, p256FieldBytes)),
+    },
+  );
 
   /// The public key's JWK as a compact JSON string.
   ///

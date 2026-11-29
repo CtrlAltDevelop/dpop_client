@@ -5,10 +5,11 @@ import 'dart:typed_data';
 import 'package:asn1lib/asn1lib.dart';
 import 'package:pointycastle/api.dart';
 import 'package:pointycastle/ecc/api.dart';
-import 'package:pointycastle/ecc/curves/prime256v1.dart';
 import 'package:pointycastle/key_generators/api.dart';
 import 'package:pointycastle/key_generators/ec_key_generator.dart';
 import 'package:pointycastle/random/fortuna_random.dart';
+
+import 'fast_p256.dart';
 
 /// P-256 key generation and PEM encoding, built directly on `pointycastle` and
 /// `asn1lib`.
@@ -41,8 +42,11 @@ const int _tagPublicKey = 0xA1;
 /// The P-256 domain parameters.
 ///
 /// Built directly rather than looked up by name through pointycastle's
-/// registry, so the curve cannot be missing at runtime.
-ECDomainParameters p256() => ECCurve_prime256v1();
+/// registry, so the curve cannot be missing at runtime, and built **once**:
+/// `ECCurve_prime256v1()` decompresses the generator on every call, which is
+/// a modular exponentiation nobody needs twice. Its generator multiplies in
+/// Jacobian coordinates — see `fast_p256.dart`.
+ECDomainParameters p256() => fastP256;
 
 /// Whether [parameters] describe the P-256 curve.
 ///
@@ -147,7 +151,7 @@ ECPrivateKey decodeEcPrivateKeyFromPem(String pem) {
     _requireP256(_taggedOid(sec1.elements[2]), 'SEC 1 parameters');
   }
 
-  final BigInt d = _os2ip(_octetsAt(sec1, 1, 'SEC 1 privateKey'));
+  final BigInt d = os2ip(_octetsAt(sec1, 1, 'SEC 1 privateKey'));
   final ECDomainParameters parameters = p256();
   if (d == BigInt.zero || d >= parameters.n) {
     throw const FormatException('EC private scalar is out of range for P-256.');
@@ -237,7 +241,8 @@ String? _taggedOid(ASN1Object tagged) {
   }
 }
 
-BigInt _os2ip(List<int> bytes) {
+/// The integer [bytes] encodes, big-endian, per RFC 3447's OS2IP.
+BigInt os2ip(List<int> bytes) {
   BigInt value = BigInt.zero;
   for (final int byte in bytes) {
     value = (value << 8) | BigInt.from(byte);

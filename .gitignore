@@ -30,3 +30,6 @@ example/pubspec.lock
 .flutter-plugins-dependencies
 /build/
 /coverage/
+
+# The demo compiled for GitHub Pages; built in CI, never committed.
+example/web/main.dart.js*

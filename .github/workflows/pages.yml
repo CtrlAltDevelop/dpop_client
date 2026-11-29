@@ -1,0 +1,59 @@
+# Publishes the demo in example/web to
+# https://ctrlaltdevelop.github.io/dpop_client/ when a pull request is merged
+# into main. Repo Settings → Pages → Source must be "GitHub Actions".
+#
+# The job is not shared from CtrlAltDevelop/ci-workflows the way the Flutter
+# one is: this is a pure Dart package, so the demo is `dart compile js` rather
+# than `flutter build web`, and it is three lines. Move it there if a second
+# package needs the same.
+
+name: Pages
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  build:
+    name: Compile the demo
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dart-lang/setup-dart@v1
+
+      - name: Install dependencies
+        run: dart pub get
+
+      - name: Compile
+        # Paths in index.html are relative, so the site needs no base href.
+        run: >-
+          dart compile js -O2
+          -o example/web/main.dart.js
+          example/web/main.dart
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: example/web
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

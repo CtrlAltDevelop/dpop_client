@@ -17,15 +17,28 @@ void main() {
   final stored = keyPair.privateKeyPem;
 
   // 2. On a later launch: restore it. The public half is derived, so the one
-  //    PEM is all that has to be kept.
+  //    string is all that has to be kept. Storage that holds JSON rather
+  //    than PEM can keep `privateJwk` instead and restore it with
+  //    `DPoPKeyPair.fromPrivateJwk` — the same key either way.
   final restored = DPoPKeyPair.fromPrivateKeyPem(stored);
+  final viaJwk = DPoPKeyPair.fromPrivateJwk(
+    jsonDecode(jsonEncode(keyPair.privateJwk)) as Map<String, dynamic>,
+  );
+  print(
+    'PEM and JWK restore the same key: '
+    '${viaJwk.thumbprint == restored.thumbprint}',
+  );
   print(
     'thumbprint survives a restore: '
     '${restored.thumbprint == keyPair.thumbprint}',
   );
   print('jkt to expect in the token\'s cnf claim: ${restored.thumbprint}');
 
-  final client = DPoPClient(restored);
+  // A nonce store keeps the most recent `DPoP-Nonce` each server issued, so
+  // no call site has to remember one. Optional: leave it out and pass
+  // `nonce:` yourself.
+  final nonces = DPoPNonceStore();
+  final client = DPoPClient(restored, nonces: nonces);
 
   // 3. The token request, before any access token exists — no `ath`.
   final tokenProof = client.createProof(
@@ -48,15 +61,27 @@ void main() {
   print('htu has no query: ${!(claims['htu'] as String).contains('?')}');
 
   // 5. The server answers 401 with `error="use_dpop_nonce"` and a
-  //    `DPoP-Nonce` header. Retry the same request carrying that nonce, and
-  //    keep using it until the server issues another.
+  //    `DPoP-Nonce` header. Hand the response headers to the store: it
+  //    returns true only for a nonce it had not already tried, which is the
+  //    signal to retry once rather than forever.
+  final url = Uri.parse('https://api.example.com/v1/orders?limit=20&lang=en');
+  final worthRetrying = nonces.update(url, {
+    'DPoP-Nonce': 'eyJ7S_zG.eyJIOjki.hSfMzSHA',
+    'content-type': 'application/json',
+  });
+  print('\nnonce is new, so retry once: $worthRetrying');
+
+  // The retry needs no `nonce:` argument — the client reads the store.
   final retried = client.createProof(
-    url: Uri.parse('https://api.example.com/v1/orders?limit=20&lang=en'),
+    url: url,
     method: 'POST',
     accessToken: accessToken,
-    nonce: 'eyJ7S_zG.eyJIOjki.hSfMzSHA',
   );
-  print('\nretry w/ nonce -> ${decode(retried.token.split('.')[1])}');
+  print('retry w/ nonce -> ${decode(retried.token.split('.')[1])}');
+  print(
+    'same nonce again is nothing new: '
+    '${nonces.update(url, const {'DPoP-Nonce': 'eyJ7S_zG.eyJIOjki.hSfMzSHA'})}',
+  );
 
   print('\nheaders to send:');
   // 6. Attaching it to a request. When the proof was built with an access

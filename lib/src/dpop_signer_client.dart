@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'dpop_nonce_store.dart';
 import 'dpop_proof.dart';
 import 'dpop_signer.dart';
 import 'jwk_thumbprint.dart';
@@ -26,11 +27,18 @@ import 'unsigned_proof.dart';
 /// ```
 class DPoPSignerClient {
   /// Creates a proof signer backed by [signer].
-  const DPoPSignerClient(this.signer);
+  ///
+  /// Pass [nonces] to have every proof carry the most recent nonce the target
+  /// server issued, exactly as `DPoPClient` does.
+  const DPoPSignerClient(this.signer, {this.nonces});
 
   /// The signer every proof is signed with, and whose public JWK travels in
   /// each proof's JWT header.
   final DPoPSigner signer;
+
+  /// Where the nonce of a proof comes from when the call site passes none,
+  /// or `null` if this client was built without one.
+  final DPoPNonceStore? nonces;
 
   /// The signing key's RFC 7638 thumbprint — the `jkt` an authorization
   /// server binds an access token to. Computed from `signer.publicJwk` on
@@ -73,7 +81,7 @@ class DPoPSignerClient {
       url: url,
       method: method,
       accessToken: accessToken,
-      nonce: nonce,
+      nonce: nonce ?? nonces?.nonceFor(url),
       issuedAt: issuedAt,
       jwtId: jwtId,
     );
