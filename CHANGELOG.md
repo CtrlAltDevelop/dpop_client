@@ -1,3 +1,78 @@
+## 2.4.0
+
+### Added
+
+- **`DPoPNonceStore`** remembers the most recent `DPoP-Nonce` each server
+  issued, keyed by origin, and `DPoPClient(keyPair, nonces: store)` — or
+  `DPoPSignerClient(signer, nonces: store)` — puts it in every proof without
+  the call site passing it. `store.update(url, response.headers)` reads the
+  header off any response, case-insensitively, and returns `true` only when
+  the nonce is one this store had not already tried, which is exactly the
+  condition for retrying a `use_dpop_nonce` rejection and the guard against
+  retrying forever. An explicit `nonce:` still wins. `forget(url)` drops one
+  origin, `clear()` the lot.
+- **`DPoPKeyPair.fromPrivateJwk` and `privateJwk`** store and restore a key as
+  a JWK (RFC 7518 §6.2.2) rather than a PEM — the shape
+  `crypto.subtle.exportKey('jwk', …)` gives, a JOSE library in another
+  language hands you, and storage that holds JSON wants. `privateJwk` is the
+  public `jwk` plus `d`, so the two forms are the same key; `fromPrivateJwk`
+  reads only `kty`, `crv`, `d`, `x` and `y`, so a WebCrypto export can be
+  passed through with its `ext` and `key_ops` still on it.
+
+  `x` and `y` are optional, since the public half is derived from `d`, and
+  **checked** when present: a JWK whose coordinates do not belong to its `d`
+  is refused rather than used to publish a key that cannot verify its own
+  signatures. A JWK that is not a readable P-256 private key — no `d`,
+  another curve, a scalar out of range — throws a `FormatException`, as the
+  PEM constructors do.
+- **A live demo**, built from the package with `dart compile js` and published
+  to [ctrlaltdevelop.github.io/dpop_client](https://ctrlaltdevelop.github.io/dpop_client/):
+  generate a key — or paste your own, as a PEM or a JWK — sign a proof for a
+  request you describe, and read the claims a server would check. The source
+  is in `example/web`, and no key or token leaves the browser.
+
+### Changed
+
+- **Proofs are signed about eleven times faster: ~0.23 ms on the Dart VM,
+  down from ~2.8 ms.** Two changes, neither of which alters a signature:
+
+  `pointycastle` holds curve points in affine coordinates, so every addition
+  and doubling divides — one modular inverse each, the most expensive
+  operation in the field, some 340 of them for a single `k * G`. The
+  generator now multiplies in Jacobian coordinates, deferring the division to
+  a single inverse at the end. And because the generator never changes, its
+  multiples are precomputed into a Lim–Lee comb of eight blocks, so `k * G`
+  costs 32 doublings and 32 additions rather than 256 of one and 64 of the
+  other. `DPoPKeyPair.generate` and `fromPrivateKeyPem` multiply too, and got
+  the same.
+
+  The 255-entry table is built on the first signature — about 15 ms, once,
+  and roughly 35 KB held for the life of the process, so a process that signs
+  a single proof and exits is slower than it was. The entries are converted
+  to affine form a layer at a time with Montgomery's trick, nine modular
+  inverses rather than 255, which is what keeps that build from costing more
+  than the first forty signatures.
+
+  `ECDSASigner` still derives `k` (RFC 6979) and computes `r` and `s`: the
+  only borrowed work is the multiplication, and the tests check it against
+  pointycastle's own result for 250 random scalars, for every single-bit
+  scalar in all 256 positions, at the comb's row boundaries and on the curve
+  equation itself. Signatures are byte-for-byte what they were.
+- The P-256 domain parameters are built once per process instead of per call.
+  `ECCurve_prime256v1()` decompresses the generator each time it is
+  constructed, which `isP256` alone was paying for twice per key.
+
+### Notes
+
+- Nothing in this release changes a proof's bytes, and nothing is removed.
+  `DPoPClient(keyPair)` with no store behaves exactly as before.
+- A scalar wider than 256 bits is reduced modulo the group order rather than
+  refused. `G` has order `n`, so it is the same point pointycastle returns.
+- Like `pointycastle` — and like Dart's `BigInt` underneath it — the faster
+  multiplication is not constant-time. That is the exposure the package
+  already had, and it is why a key that must resist a local side-channel
+  attacker belongs in a keystore behind a `DPoPSigner`.
+
 ## 2.3.0
 
 ### Added

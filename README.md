@@ -3,13 +3,19 @@
 [![pub package](https://img.shields.io/pub/v/dpop_client.svg)](https://pub.dev/packages/dpop_client)
 [![pub points](https://img.shields.io/pub/points/dpop_client)](https://pub.dev/packages/dpop_client/score)
 [![CI](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/CtrlAltDevelop/dpop_client/blob/main/LICENSE)
+[![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/CtrlAltDevelop/dpop_client/blob/main/LICENSE)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2.svg?logo=dart)](https://dart.dev)
+[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/dpop_client.svg)](https://github.com/CtrlAltDevelop/dpop_client/commits)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/dpop_client/)
 
 DPoP proof JWTs for Dart, as specified by
 [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) — ES256 key handling, PEM
-storage, JWK thumbprints, access-token binding and server-supplied nonces.
+and JWK storage, JWK thumbprints, access-token binding and server-supplied
+nonces.
 
-Pure Dart, so it works in Flutter apps, server code and CLIs alike.
+Pure Dart, so it works in Flutter apps, server code and CLIs alike. Try it in
+the browser at
+[ctrlaltdevelop.github.io/dpop_client](https://ctrlaltdevelop.github.io/dpop_client/).
 
 ```dart
 final keyPair = DPoPKeyPair.generate();
@@ -41,7 +47,7 @@ request with a message that names none of them. This package is those details.
 
 ```yaml
 dependencies:
-  dpop_client: ">=2.3.0 <3.0.0"
+  dpop_client: ">=2.4.0 <3.0.0"
 ```
 
 Requires Dart 3.12.0 or newer, and so any Flutter release shipping that SDK or
@@ -68,6 +74,34 @@ final keyPair = DPoPKeyPair.fromPrivateKeyPem(await storage.read('dpop_key'));
 Both PEM forms are accepted: the SEC 1 `EC PRIVATE KEY` block this package
 emits, and the PKCS#8 `PRIVATE KEY` block most other tooling produces. A key on
 any curve but P-256 is refused outright rather than reinterpreted.
+
+### Or as a JWK
+
+Storage that holds JSON rather than PEM — and anything that has to interoperate
+with WebCrypto or a JOSE library elsewhere — can keep the key as a JWK instead:
+
+```dart
+await storage.write('dpop_key', jsonEncode(keyPair.privateJwk));
+
+final keyPair = DPoPKeyPair.fromPrivateJwk(
+  jsonDecode(await storage.read('dpop_key')) as Map<String, dynamic>,
+);
+```
+
+`privateJwk` is the public `jwk` plus `d`, so the two forms are
+the same key — `fromPrivateJwk` and `fromPrivateKeyPem` give byte-identical
+proofs. It is what `crypto.subtle.exportKey('jwk', …)` produces, and
+`fromPrivateJwk` reads a WebCrypto export as it arrives: only `kty`, `crv`,
+`d`, `x` and `y` are looked at, so `ext` and `key_ops` can stay on it.
+
+`x` and `y` are optional, since the public half is derived from `d`, and
+checked when they are there — a JWK whose coordinates do not belong to its `d`
+is refused rather than used to publish a key that cannot verify its own
+signatures.
+
+`privateJwk` carries the private key: it belongs in the keystore with
+`privateKeyPem`, never in a log or a header. `jwk` is the publishable one, and
+`dpopThumbprint` refuses anything carrying `d` for exactly that reason.
 
 The private key is the client's identity for every token bound to it. Keep it
 in the platform keystore — `flutter_secure_storage`, the Keychain, the Android
@@ -164,25 +198,41 @@ header is produced, matching the absent `ath`.
 
 A server that wants a nonce answers `401` with `error="use_dpop_nonce"` and a
 `DPoP-Nonce` response header. Retry with that value, and keep using the most
-recent one the server sent until it issues another:
+recent one the server sent until it issues another — which it may do on any
+response, including a successful one (RFC 9449 §8).
+
+`DPoPNonceStore` holds that state. Give one to the client and every proof
+carries the right nonce for the server it is going to:
 
 ```dart
-String? _nonce;   // the most recent nonce the server issued
+final nonces = DPoPNonceStore();
+final client = DPoPClient(keyPair, nonces: nonces);
 
 Future<Response> send(Request request) async {
-  final response = await _send(request, nonce: _nonce);
+  final proof = client.createProof(url: request.url, method: request.method);
+  final response = await _send(request, proof);
 
-  final issued = response.headers['dpop-nonce'];
-  if (issued == null) return response;
-
-  final isNew = issued != _nonce;
-  _nonce = issued;
-
-  // Retry once, and only against a nonce we had not already tried.
-  if (response.statusCode == 401 && isNew) return send(request);
+  // `update` returns true only for a nonce this store had not already tried,
+  // which is both the reason to retry and the guard against retrying forever.
+  if (nonces.update(request.url, response.headers) &&
+      response.statusCode == 401) {
+    return send(request);
+  }
   return response;
 }
 ```
+
+Nonces are kept per **origin** — scheme, host and port — because that is the
+granularity the RFC gives them: an authorization server and a resource server
+run separate nonce spaces, and offering one server's nonce to another earns a
+fresh `401` at best. Header names are matched case-insensitively, so a map
+from `dart:io`, `package:http` or a gateway SDK all work.
+
+Passing `nonce:` to `createProof` still overrides the store, `forget(url)`
+drops one origin — worth doing when a server rejects a proof for some *other*
+reason — and `clear()` empties it on sign-out. The store is memory only: a
+nonce is short-lived and server-issued, so losing the lot on restart costs one
+round trip and nothing else.
 
 ### Keys you cannot read
 
@@ -267,6 +317,45 @@ empty path.** See above.
 
 **The bound token is sent under the `DPoP` scheme.** See above.
 
+## Speed
+
+A proof costs one ES256 signature, and an ES256 signature costs one scalar
+multiplication of the curve's generator. Two things make that cheap here, and
+neither changes what a signature is:
+
+- **Jacobian coordinates.** `pointycastle` holds points in affine form, where
+  every addition and doubling divides — a modular inverse each, roughly fifty
+  times the cost of a multiplication, some 340 of them per signature. The
+  ladder here runs on multiplications and divides once, at the end.
+- **A fixed-base comb.** The generator never changes, so its multiples are
+  precomputed: `k * G` costs 32 doublings and 32 additions rather than 256 and
+  64.
+
+**~0.23 ms per proof on the Dart VM, down from ~2.8 ms** — about eleven times
+faster. Key generation and `fromPrivateKeyPem` multiply too, and got the same.
+
+The table that makes it work is 255 points, built on the first signature:
+about 15 ms once, and roughly 35 KB held for the life of the process. A
+process that signs a single proof and exits is therefore slower than it was;
+everything that stays signed in is far faster.
+
+`ECDSASigner` still derives `k` (RFC 6979) and computes `r` and `s`; only the
+multiplication is this package's, and the tests check it against
+pointycastle's own answer for 250 random scalars, for every single-bit scalar
+in all 256 positions, at the comb's row boundaries and against the curve
+equation. Signatures are byte-for-byte unchanged.
+
+Two things follow from this. Hold one `DPoPClient` and one `DPoPKeyPair` for
+the session — every derived value, from the PEMs to the thumbprint, is
+computed once and cached on the key pair. And on the web, where `BigInt` runs
+an order of magnitude slower than on the VM, prefer a WebCrypto key behind a
+`DPoPSigner`: it is both faster and unextractable.
+
+Like `pointycastle` — and like Dart's `BigInt` underneath it — none of this is
+constant-time. That is the exposure the package always had, and it is the
+other reason a key that must resist a local side-channel attacker belongs in a
+platform keystore rather than in Dart memory.
+
 ## Verifying a proof
 
 This package signs proofs; it does not verify them, because a resource server
@@ -279,13 +368,24 @@ the server, not a client library. If you are writing a verifier, note that
 
 - ES256 over P-256 only. RFC 9449 permits other algorithms; servers rarely do.
   A key on another curve is refused, not reinterpreted.
-- Signing only. No verification, no nonce cache, no HTTP client.
-- No key storage. Persist `privateKeyPem` with whatever your platform offers, or
-  keep the key in a keystore and sign through a `DPoPSigner`.
+- Signing only. No verification, and no HTTP client — `DPoPNonceStore` reads a
+  header map you hand it and never sends anything itself.
+- No key storage. Persist `privateKeyPem` or `privateJwk` with whatever your
+  platform offers, or keep the key in a keystore and sign through a
+  `DPoPSigner`.
 
 The dependency footprint is deliberately small — `pointycastle` and `asn1lib`
 for the curve and the PEMs, `dart_jsonwebtoken` for the ES256 signature, `crypto` and
 `uuid`. Nothing here pulls in an HTTP client or a logger.
+
+## The demo
+
+[ctrlaltdevelop.github.io/dpop_client](https://ctrlaltdevelop.github.io/dpop_client/)
+is this package compiled to JavaScript: generate a key, describe a request,
+and read the proof's claims the way a server would. Nothing is mocked and
+nothing leaves the browser. Its source is [`example/web`](example/web), and
+[`example/dpop_client_example.dart`](example/dpop_client_example.dart) is the
+same walk-through on the command line.
 
 ## Upgrading from 1.x
 
@@ -320,4 +420,4 @@ import `package:pointycastle/ecc/api.dart` instead of
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+AGPL-3.0-only — see [LICENSE](LICENSE).
