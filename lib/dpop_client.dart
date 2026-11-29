@@ -6,7 +6,8 @@
 /// short-lived JWT — the *proof* — signed by that key and covering the
 /// request's method and URI.
 ///
-/// Generate a key pair once, persist it, and create a proof per request:
+/// Generate a key pair once, persist it — as a PEM, or as a JWK with
+/// `privateJwk` — and create a proof per request:
 ///
 /// ```dart
 /// final keyPair = DPoPKeyPair.generate();
@@ -27,6 +28,7 @@ library;
 
 export 'src/dpop_client_base.dart';
 export 'src/dpop_key_pair.dart';
+export 'src/dpop_nonce_store.dart';
 export 'src/dpop_proof.dart';
 export 'src/dpop_signer.dart';
 export 'src/dpop_signer_client.dart';

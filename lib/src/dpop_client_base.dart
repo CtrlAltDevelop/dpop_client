@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'dpop_key_pair.dart';
+import 'dpop_nonce_store.dart';
 import 'dpop_proof.dart';
 import 'es256.dart';
 import 'unsigned_proof.dart';
@@ -24,11 +25,19 @@ import 'unsigned_proof.dart';
 /// ```
 class DPoPClient {
   /// Creates a proof signer for [keyPair].
-  const DPoPClient(this.keyPair);
+  ///
+  /// Pass [nonces] to have every proof carry the most recent nonce the target
+  /// server issued, so no call site has to remember one. Feed that store from
+  /// your responses with `DPoPNonceStore.update`.
+  const DPoPClient(this.keyPair, {this.nonces});
 
   /// The key pair every proof is signed with, and whose public half travels
   /// in each proof's JWT header.
   final DPoPKeyPair keyPair;
+
+  /// Where the nonce of a proof comes from when the call site passes none,
+  /// or `null` if this client was built without one.
+  final DPoPNonceStore? nonces;
 
   /// The signing key's RFC 7638 thumbprint — the `jkt` an authorization
   /// server binds an access token to. Shorthand for `keyPair.thumbprint`.
@@ -55,7 +64,9 @@ class DPoPClient {
   /// Pass [nonce] when a server has demanded one. Servers signal this with a
   /// `401` carrying a `DPoP-Nonce` header and `error="use_dpop_nonce"`; take
   /// that header's value, retry the request with it here, and keep using the
-  /// most recent nonce the server sent until it issues another.
+  /// most recent nonce the server sent until it issues another. A client
+  /// built with a [DPoPNonceStore] does that for you: leave [nonce] out and
+  /// the store's nonce for [url]'s origin is used.
   ///
   /// [issuedAt] and [jwtId] default to now and a random UUID v4. Set them only
   /// in tests — a fixed `jti` invites the replay detection it exists to
@@ -73,7 +84,7 @@ class DPoPClient {
       url: url,
       method: method,
       accessToken: accessToken,
-      nonce: nonce,
+      nonce: nonce ?? nonces?.nonceFor(url),
       issuedAt: issuedAt,
       jwtId: jwtId,
     );
