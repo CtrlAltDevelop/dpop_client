@@ -1,3 +1,7 @@
+## 2.4.1
+
+- Licensed under BSD-3-Clause. Requires a newer Dart SDK; dependencies upgraded. No change to the public API.
+
 ## 2.4.0
 
 ### Added

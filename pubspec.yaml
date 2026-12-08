@@ -2,7 +2,7 @@ name: dpop_client
 description: >-
   DPoP proof JWTs for Dart (RFC 9449) — ES256 key handling, PEM and JWK
   storage, JWK thumbprints, access-token binding and server-supplied nonces.
-version: 2.4.0
+version: 2.4.1
 homepage: https://github.com/CtrlAltDevelop
 repository: https://github.com/CtrlAltDevelop/dpop_client
 issue_tracker: https://github.com/CtrlAltDevelop/dpop_client/issues
@@ -22,7 +22,7 @@ topics:
 # something the code needs — one floor across the packages is worth more than
 # a few months of extra reach on each of them.
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.14.0
 
 dependencies:
   asn1lib: ">=1.6.5 <2.0.0"
