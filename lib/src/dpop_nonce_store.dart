@@ -31,26 +31,68 @@
 /// resource server run separate nonce spaces, and offering one server's nonce
 /// to another earns a fresh `401` at best.
 ///
+/// [sendWithRetry] wraps that whole loop — send, read the nonce, retry once —
+/// so it does not have to be written at every call site.
+///
+/// Servers rotate nonces, so a store can be told how long to trust one:
+/// `DPoPNonceStore(ttl: Duration(minutes: 5))` stops offering a nonce that
+/// old, which saves a request the server was going to reject. Memory is
+/// bounded too: at most [maxEntries] origins are kept, the least recently
+/// used one dropped first.
+///
 /// This is memory only. A nonce is short-lived and server-issued, so losing
 /// the lot on restart costs one extra round trip; there is nothing here worth
 /// persisting.
 class DPoPNonceStore {
   /// Creates an empty store.
-  DPoPNonceStore();
+  ///
+  /// With a [ttl], a nonce not seen for that long is forgotten; without one
+  /// nothing expires, which is the behaviour of earlier versions. At most
+  /// [maxEntries] origins are held. [clock] is for tests.
+  DPoPNonceStore({this.ttl, this.maxEntries = 256, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now {
+    if (maxEntries < 1) {
+      throw ArgumentError.value(maxEntries, 'maxEntries', 'must be at least 1');
+    }
+  }
+
+  /// How long a nonce is trusted after it was last seen, or `null` for ever.
+  final Duration? ttl;
+
+  /// The most origins held at once.
+  final int maxEntries;
+
+  final DateTime Function() _clock;
 
   /// The response header a server issues a nonce in, RFC 9449 §8.
   static const String headerName = 'DPoP-Nonce';
 
   static const String _lowerHeaderName = 'dpop-nonce';
 
-  final Map<String, String> _byOrigin = <String, String>{};
+  /// Insertion-ordered, so the first entry is the least recently used.
+  final Map<String, _Entry> _byOrigin = <String, _Entry>{};
 
   /// The most recent nonce [url]'s server issued, or `null` if it has not
   /// issued one.
   ///
   /// A client built with this store passes it to every proof on its own;
   /// reach for this only to inspect what is held.
-  String? nonceFor(Uri url) => _byOrigin[_originOf(url)];
+  String? nonceFor(Uri url) {
+    final String origin = _originOf(url);
+    final _Entry? entry = _byOrigin[origin];
+    if (entry == null) {
+      return null;
+    }
+    if (_isExpired(entry)) {
+      _byOrigin.remove(origin);
+      return null;
+    }
+    // Reading counts as use: move it to the most recent end.
+    _byOrigin
+      ..remove(origin)
+      ..[origin] = entry;
+    return entry.nonce;
+  }
 
   /// Takes the nonce out of [responseHeaders] and remembers it for [url]'s
   /// origin.
@@ -70,11 +112,62 @@ class DPoPNonceStore {
       return false;
     }
     final String origin = _originOf(url);
-    if (_byOrigin[origin] == issued) {
-      return false;
+    final _Entry? held = _byOrigin[origin];
+    final bool isNew = held == null || _isExpired(held) || held.nonce != issued;
+    // Even a repeat is stored again: the server vouching for the nonce once
+    // more is exactly what the ttl measures.
+    _byOrigin
+      ..remove(origin)
+      ..[origin] = _Entry(issued, _clock());
+    while (_byOrigin.length > maxEntries) {
+      _byOrigin.remove(_byOrigin.keys.first);
     }
-    _byOrigin[origin] = issued;
-    return true;
+    return isNew;
+  }
+
+  /// Sends a request, and sends it once more if the server answers with a
+  /// nonce this store had not tried.
+  ///
+  /// [send] builds the proof and makes the request — it must create a fresh
+  /// proof each time it is called, so the retry carries the new nonce the
+  /// client reads from this store. After the first response the store is
+  /// updated from [headersOf]; the request is repeated only when that response
+  /// issued a new nonce **and** [statusOf] is `401` (a resource server's
+  /// challenge) or `400` (an authorization server's `use_dpop_nonce`). The
+  /// retry happens once: whatever comes back the second time is returned, so a
+  /// server that keeps issuing nonces cannot loop the client.
+  ///
+  /// ```dart
+  /// final response = await nonces.sendWithRetry<http.Response>(
+  ///   url: url,
+  ///   send: () {
+  ///     final proof = client.createProof(url: url, method: 'POST');
+  ///     return http.post(url, headers: proof.headers());
+  ///   },
+  ///   statusOf: (r) => r.statusCode,
+  ///   headersOf: (r) => r.headers,
+  /// );
+  /// ```
+  Future<T> sendWithRetry<T>({
+    required Uri url,
+    required Future<T> Function() send,
+    required int Function(T response) statusOf,
+    required Map<String, String> Function(T response) headersOf,
+  }) async {
+    final T first = await send();
+    final bool fresh = update(url, headersOf(first));
+    final int status = statusOf(first);
+    if (!fresh || (status != 401 && status != 400)) {
+      return first;
+    }
+    final T second = await send();
+    update(url, headersOf(second));
+    return second;
+  }
+
+  bool _isExpired(_Entry entry) {
+    final Duration? limit = ttl;
+    return limit != null && _clock().difference(entry.storedAt) > limit;
   }
 
   /// Forgets [url]'s origin's nonce, if it has one.
@@ -112,4 +205,12 @@ class DPoPNonceStore {
     'http' || 'ws' => 80,
     _ => 0,
   };
+}
+
+/// A nonce and when the server last vouched for it.
+class _Entry {
+  const _Entry(this.nonce, this.storedAt);
+
+  final String nonce;
+  final DateTime storedAt;
 }

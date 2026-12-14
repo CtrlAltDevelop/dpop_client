@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'dpop_algorithm.dart';
 import 'dpop_nonce_store.dart';
 import 'dpop_proof.dart';
 import 'dpop_signer.dart';
@@ -59,8 +60,8 @@ class DPoPSignerClient {
   ///
   /// Failures arrive as a failed future, never a silently unsigned proof: an
   /// [ArgumentError] for a bad [url] or a JWK that is not a public P-256 key,
-  /// a [StateError] if the signer returns anything but the 64 byte `r || s`
-  /// signature, and whatever the signer itself throws.
+  /// a [StateError] if the signer returns anything but the `r || s` signature
+  /// of its curve's algorithm (64 bytes for P-256, 96 for P-384, 132 for P-521), and whatever the signer itself throws.
   Future<DPoPProof> createProof({
     required Uri url,
     required String method,
@@ -75,9 +76,12 @@ class DPoPSignerClient {
       signer.publicJwk,
     );
     final String thumbprint = dpopThumbprint(publicJwk);
+    // The thumbprint call has already refused any curve but these two.
+    final DPoPAlgorithm algorithm = DPoPAlgorithm.fromCurve(publicJwk['crv'])!;
 
     final UnsignedProof unsigned = UnsignedProof(
       publicJwk: publicJwk,
+      algorithm: algorithm,
       url: url,
       method: method,
       accessToken: accessToken,

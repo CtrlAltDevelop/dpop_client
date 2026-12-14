@@ -58,3 +58,12 @@ const String secp256k1PublicKeyPem = '''
 MFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAE9m0Wkashzo8AE0+I2NlEUxdls/pZlnc2
 ujICmbxc74hJUn3cO42GsLbqlTZA1Yp/TGoO/lYSSPQkDYlJ9djOPw==
 -----END PUBLIC KEY-----''';
+
+/// A secp256k1 private key: a curve this package does not support, with the
+/// same field size as P-256.
+const String secp256k1PrivateKeyPem = '''
+-----BEGIN EC PRIVATE KEY-----
+MHQCAQEEINv0vuCvnPMOjKGHQgVdGk9HF8UtJiIYeavk/agNTiEooAcGBSuBBAAK
+oUQDQgAEi+a4DPcAEgeY51CHNTepledYOKMMo58/vrye5PeR831ODJCTADgSAzYC
+eizGAnc02h8KNe2DUQEqWjx8sp2Wwg==
+-----END EC PRIVATE KEY-----''';

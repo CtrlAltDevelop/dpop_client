@@ -1,5 +1,7 @@
 # dpop_client
 
+**▶ [Live demo](https://ctrlaltdevelop.github.io/dpop_client/)** — try it in the browser.
+
 [![pub package](https://img.shields.io/pub/v/dpop_client.svg)](https://pub.dev/packages/dpop_client)
 [![pub points](https://img.shields.io/pub/points/dpop_client)](https://pub.dev/packages/dpop_client/score)
 [![CI](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml)
@@ -9,13 +11,11 @@
 [![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/dpop_client/)
 
 DPoP proof JWTs for Dart, as specified by
-[RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) — ES256 key handling, PEM
-and JWK storage, JWK thumbprints, access-token binding and server-supplied
-nonces.
+[RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) — ES256, ES384 and ES512 key
+handling, PEM and JWK storage, automatic key rotation, JWK thumbprints,
+access-token binding, server-supplied nonces and a proof validator for tests.
 
-Pure Dart, so it works in Flutter apps, server code and CLIs alike. Try it in
-the browser at
-[ctrlaltdevelop.github.io/dpop_client](https://ctrlaltdevelop.github.io/dpop_client/).
+Pure Dart, so it works in Flutter apps, server code and CLIs alike.
 
 ```dart
 final keyPair = DPoPKeyPair.generate();
@@ -47,7 +47,7 @@ request with a message that names none of them. This package is those details.
 
 ```yaml
 dependencies:
-  dpop_client: ">=2.4.0 <3.0.0"
+  dpop_client: ">=2.5.0 <3.0.0"
 ```
 
 Requires Dart 3.12.0 or newer, and so any Flutter release shipping that SDK or
@@ -57,8 +57,8 @@ Flutter SDK installed.
 
 ## Keys
 
-`DPoPKeyPair` wraps an ES256 (P-256) pair — the pairing authorization servers
-actually implement, and the only one this package supports.
+`DPoPKeyPair` wraps an ES256 (P-256) pair by default — the pairing
+authorization servers actually implement — or an ES384 (P-384) or ES512 (P-521) one, below.
 
 ```dart
 final keyPair = DPoPKeyPair.generate();
@@ -194,6 +194,52 @@ The token comes from the proof itself rather than a second argument, so the
 without an access token — the token request itself — and no `Authorization`
 header is produced, matching the absent `ath`.
 
+### Other algorithms: ES384 and ES512
+
+ES256 is the default. Where a server asks for a larger curve, generate a P-384
+(or P-521) key and everything else works unchanged — the proof header says
+`ES384` (or `ES512`), the signature is the 96 byte (132 byte for ES512)
+`r || s`, and PEM, JWK, thumbprints and `DPoPSignerClient` all follow the key's
+curve:
+
+```dart
+final keyPair = DPoPKeyPair.generate(algorithm: DPoPAlgorithm.es384);
+final proof = DPoPClient(keyPair).createProof(url: url, method: 'GET');
+```
+
+A `DPoPSigner` whose `publicJwk` is `crv: P-384` signs ES384 the same way, and
+`crv: P-521` signs ES512. Each algorithm is deterministic (RFC 6979); the tests
+pin them to the RFC's published signatures and verify them with OpenSSL. Other
+curves are refused, not reinterpreted.
+
+### Key storage and rotation
+
+`DPoPKeyStorage` is the seam for wherever your platform keeps secrets: three
+methods — `read`, `write`, `delete` — over one opaque string. Implement it
+over the Keychain, the Android Keystore or `flutter_secure_storage`;
+`InMemoryDPoPKeyStorage` is there for tests.
+
+`DPoPKeyRotator` sits on top of one and keeps the key fresh:
+
+```dart
+final rotator = DPoPKeyRotator(
+  storage: SecureStorageKeys(storage),
+  maxAge: const Duration(days: 30),
+  onRotated: (previous, next) => refreshTokensFor(next),
+);
+
+final client = DPoPClient(await rotator.current());
+```
+
+`current()` restores the stored key, generates one on first use, and replaces
+it once it is older than `maxAge`. `rotate()` replaces it now — after a
+suspected leak, say — and `clear()` forgets it on sign-out. The new key is
+written before `onRotated` runs, concurrent callers share one key, and an
+unreadable stored record throws instead of being silently replaced, since
+that would orphan every token bound to it. A rotation changes the thumbprint,
+so tokens bound to the old key stop working: `previousThumbprint` and
+`keyPair.isBoundTo(token)` tell you which ones.
+
 ### Nonces
 
 A server that wants a nonce answers `401` with `error="use_dpop_nonce"` and a
@@ -227,6 +273,27 @@ granularity the RFC gives them: an authorization server and a resource server
 run separate nonce spaces, and offering one server's nonce to another earns a
 fresh `401` at best. Header names are matched case-insensitively, so a map
 from `dart:io`, `package:http` or a gateway SDK all work.
+
+`sendWithRetry` is that loop written once: it sends, reads the nonce off the
+response, and sends again — at most once — when the server answered `401` or
+`400` with a nonce the store had not tried.
+
+```dart
+final response = await nonces.sendWithRetry<http.Response>(
+  url: url,
+  send: () {
+    final proof = client.createProof(url: url, method: 'POST');
+    return http.post(url, headers: proof.headers());
+  },
+  statusOf: (r) => r.statusCode,
+  headersOf: (r) => r.headers,
+);
+```
+
+Servers rotate nonces, so `DPoPNonceStore(ttl: Duration(minutes: 5))` stops
+offering one that old, and `maxEntries` (default 256) bounds memory by
+dropping the least recently used origin. Both are optional; with neither the
+store behaves as it always did.
 
 Passing `nonce:` to `createProof` still overrides the store, `forget(url)`
 drops one origin — worth doing when a server rejects a proof for some *other*
@@ -356,22 +423,57 @@ constant-time. That is the exposure the package always had, and it is the
 other reason a key that must resist a local side-channel attacker belongs in a
 platform keystore rather than in Dart memory.
 
+**Verification** (`validateDPoPProof`) runs on the same arithmetic. An ES256
+verify is `u1 * G + u2 * Q`: the first product comes from the comb, the second
+from a Jacobian double-and-add with mixed additions that divides once at the
+end. **~1.0 ms against ~4.1 ms** for pointycastle's `ECDSASigner` on the Dart
+VM, and the tests check every verdict against it, including corrupted
+signatures and out-of-range scalars. ES384 and ES512 use pointycastle's own curve code,
+so it is slower on both sides.
+
 ## Verifying a proof
 
-This package signs proofs; it does not verify them, because a resource server
-needs replay detection, nonce issuance and clock-skew policy that belong with
-the server, not a client library. If you are writing a verifier, note that
-`dart_jsonwebtoken`'s `JWT.verify` rejects a proof outright unless you pass
-`checkHeaderType: false` — a DPoP proof is typed `dpop+jwt`, not `JWT`.
+`validateDPoPProof` checks a proof the way a server does (RFC 9449 §4.3), so a
+test can assert that what your client signs is what a server accepts:
+
+```dart
+final result = validateDPoPProof(
+  proof.token,
+  method: 'POST',
+  url: Uri.parse('https://api.example.com/v1/orders'),
+  accessToken: accessToken,
+  nonce: expectedNonce,
+  seenJtis: seen, // a Set<String>; adds the jti of every proof that passes
+);
+
+expect(result.isValid, isTrue, reason: '${result.problems}');
+expect(result.thumbprint, keyPair.thumbprint);
+```
+
+It checks `typ`, a supported `alg` (so never `none` or a symmetric one), a
+public `jwk` that lies on the curve, the signature, `htm`, `htu`, `iat`
+against `maxAge` and `clockSkew`, a `jti` not in `seenJtis`, `ath` and
+`nonce`, and reports every failure as a `DPoPProofProblem` rather than
+throwing. Pass `expectedJkt` to require the proof's key to have that
+thumbprint, or `requireTokenBinding: true` (with `accessToken`) to require the
+token's `cnf.jkt` to name the proof's key; either mismatch is
+`DPoPProofProblem.keyMismatch`, and the binding check fails closed for an
+opaque or unbound token. It is a verification **aid**, not a hardened server: it has no
+shared replay store and no nonce issuance, which belong with the server. If
+you write a verifier on `dart_jsonwebtoken`, note that `JWT.verify` rejects a
+proof unless you pass `checkHeaderType: false` — a DPoP proof is typed
+`dpop+jwt`, not `JWT`.
 
 ## Scope
 
-- ES256 over P-256 only. RFC 9449 permits other algorithms; servers rarely do.
-  A key on another curve is refused, not reinterpreted.
-- Signing only. No verification, and no HTTP client — `DPoPNonceStore` reads a
-  header map you hand it and never sends anything itself.
-- No key storage. Persist `privateKeyPem` or `privateJwk` with whatever your
-  platform offers, or keep the key in a keystore and sign through a
+- ES256 (P-256), ES384 (P-384) and ES512 (P-521). RFC 9449 permits other
+  algorithms; servers rarely do. A key on any other curve is refused, not
+  reinterpreted.
+- Signing, plus a validator for tests and prototypes. No HTTP client —
+  `DPoPNonceStore` reads a header map you hand it and never sends anything
+  itself.
+- No storage of its own. `DPoPKeyStorage` is the interface; you supply the
+  platform keystore behind it, or keep the key there and sign through a
   `DPoPSigner`.
 
 The dependency footprint is deliberately small — `pointycastle` and `asn1lib`

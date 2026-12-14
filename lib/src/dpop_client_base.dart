@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'dpop_key_pair.dart';
 import 'dpop_nonce_store.dart';
 import 'dpop_proof.dart';
-import 'es256.dart';
+import 'jws_signature.dart';
 import 'unsigned_proof.dart';
 
 /// Signs DPoP proof JWTs with one [DPoPKeyPair].
@@ -81,6 +81,7 @@ class DPoPClient {
   }) {
     final UnsignedProof unsigned = UnsignedProof(
       publicJwk: keyPair.jwk,
+      algorithm: keyPair.algorithm,
       url: url,
       method: method,
       accessToken: accessToken,
@@ -88,7 +89,7 @@ class DPoPClient {
       issuedAt: issuedAt,
       jwtId: jwtId,
     );
-    final Uint8List signature = signEs256(
+    final Uint8List signature = signJws(
       keyPair.privateKey,
       unsigned.signingBytes,
     );

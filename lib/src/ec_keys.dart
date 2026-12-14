@@ -5,10 +5,13 @@ import 'dart:typed_data';
 import 'package:asn1lib/asn1lib.dart';
 import 'package:pointycastle/api.dart';
 import 'package:pointycastle/ecc/api.dart';
+import 'package:pointycastle/ecc/curves/secp384r1.dart';
+import 'package:pointycastle/ecc/curves/secp521r1.dart';
 import 'package:pointycastle/key_generators/api.dart';
 import 'package:pointycastle/key_generators/ec_key_generator.dart';
 import 'package:pointycastle/random/fortuna_random.dart';
 
+import 'dpop_algorithm.dart';
 import 'fast_p256.dart';
 
 /// P-256 key generation and PEM encoding, built directly on `pointycastle` and
@@ -29,6 +32,19 @@ const String _ecPublicKeyOid = '1.2.840.10045.2.1';
 /// `prime256v1`, a.k.a. `secp256r1` and NIST P-256, RFC 5480 §2.1.1.1.
 const String _prime256v1Oid = '1.2.840.10045.3.1.7';
 
+/// `secp384r1`, NIST P-384, RFC 5480 §2.1.1.1.
+const String _secp384r1Oid = '1.3.132.0.34';
+
+/// `secp521r1`, NIST P-521, RFC 5480 §2.1.1.1.
+const String _secp521r1Oid = '1.3.132.0.35';
+
+/// The named-curve OID of [algorithm]'s curve.
+String _oidOf(DPoPAlgorithm algorithm) => switch (algorithm) {
+  DPoPAlgorithm.es256 => _prime256v1Oid,
+  DPoPAlgorithm.es384 => _secp384r1Oid,
+  DPoPAlgorithm.es512 => _secp521r1Oid,
+};
+
 const String _beginEcPrivateKey = '-----BEGIN EC PRIVATE KEY-----';
 const String _endEcPrivateKey = '-----END EC PRIVATE KEY-----';
 const String _beginPrivateKey = '-----BEGIN PRIVATE KEY-----';
@@ -48,6 +64,34 @@ const int _tagPublicKey = 0xA1;
 /// Jacobian coordinates — see `fast_p256.dart`.
 ECDomainParameters p256() => fastP256;
 
+final ECDomainParameters _p384 = ECCurve_secp384r1();
+final ECDomainParameters _p521 = ECCurve_secp521r1();
+
+/// The domain parameters of [algorithm]'s curve. P-256 multiplies through the
+/// fast generator; P-384 and P-521 are pointycastle's own.
+ECDomainParameters domainFor(DPoPAlgorithm algorithm) => switch (algorithm) {
+  DPoPAlgorithm.es256 => p256(),
+  DPoPAlgorithm.es384 => _p384,
+  DPoPAlgorithm.es512 => _p521,
+};
+
+/// The algorithm whose curve [parameters] describe, or `null` for any other.
+///
+/// Compared by curve and group order rather than by `domainName`, since a
+/// caller may have built the parameters by hand.
+DPoPAlgorithm? algorithmOf(ECDomainParameters? parameters) {
+  if (parameters == null) {
+    return null;
+  }
+  for (final DPoPAlgorithm algorithm in DPoPAlgorithm.values) {
+    final ECDomainParameters expected = domainFor(algorithm);
+    if (parameters.curve == expected.curve && parameters.n == expected.n) {
+      return algorithm;
+    }
+  }
+  return null;
+}
+
 /// Whether [parameters] describe the P-256 curve.
 ///
 /// Compared by curve and group order rather than by `domainName`, since a
@@ -61,10 +105,20 @@ bool isP256(ECDomainParameters? parameters) {
 }
 
 /// Generates a P-256 key pair from the platform's secure entropy source.
-AsymmetricKeyPair<ECPublicKey, ECPrivateKey> generateP256KeyPair() {
+AsymmetricKeyPair<ECPublicKey, ECPrivateKey> generateP256KeyPair() =>
+    generateKeyPair(DPoPAlgorithm.es256);
+
+/// Generates a key pair on [algorithm]'s curve from the platform's secure
+/// entropy source.
+AsymmetricKeyPair<ECPublicKey, ECPrivateKey> generateKeyPair(
+  DPoPAlgorithm algorithm,
+) {
   final ECKeyGenerator generator = ECKeyGenerator()
     ..init(
-      ParametersWithRandom(ECKeyGeneratorParameters(p256()), _seededRandom()),
+      ParametersWithRandom(
+        ECKeyGeneratorParameters(domainFor(algorithm)),
+        _seededRandom(),
+      ),
     );
   return generator.generateKeyPair();
 }
@@ -93,12 +147,17 @@ SecureRandom _seededRandom() {
 String encodeEcPrivateKeyToPem(ECPrivateKey key) {
   final ECDomainParameters? parameters = key.parameters;
   final BigInt? d = key.d;
-  if (parameters == null || d == null) {
-    throw ArgumentError.value(key, 'key', 'EC private key is incomplete');
+  final DPoPAlgorithm? algorithm = algorithmOf(parameters);
+  if (parameters == null || d == null || algorithm == null) {
+    throw ArgumentError.value(
+      key,
+      'key',
+      'EC private key is incomplete or not on P-256, P-384 or P-521',
+    );
   }
 
   final ASN1Sequence namedCurve = ASN1Sequence(tag: _tagParameters)
-    ..add(ASN1ObjectIdentifier.fromComponentString(_prime256v1Oid));
+    ..add(ASN1ObjectIdentifier.fromComponentString(_oidOf(algorithm)));
   final ASN1Sequence publicKey = ASN1Sequence(tag: _tagPublicKey)
     ..add(ASN1BitString(_encodePoint(parameters.G * d)));
 
@@ -108,7 +167,7 @@ String encodeEcPrivateKeyToPem(ECPrivateKey key) {
     // minimal-length encoding — which is what a scalar with a leading zero
     // byte produces, roughly one key in 256 — is not conformant, and strict
     // parsers reject the PEM.
-    ..add(ASN1OctetString(i2osp(d, p256FieldBytes)))
+    ..add(ASN1OctetString(i2osp(d, algorithm.coordinateBytes)))
     ..add(namedCurve)
     ..add(publicKey);
 
@@ -118,9 +177,17 @@ String encodeEcPrivateKeyToPem(ECPrivateKey key) {
 /// Encodes [key] as an SPKI `PUBLIC KEY` PEM, per
 /// [RFC 5480](https://www.rfc-editor.org/rfc/rfc5480).
 String encodeEcPublicKeyToPem(ECPublicKey key) {
+  final DPoPAlgorithm? curve = algorithmOf(key.parameters);
+  if (curve == null) {
+    throw ArgumentError.value(
+      key,
+      'key',
+      'EC key is not on P-256, P-384 or P-521',
+    );
+  }
   final ASN1Sequence algorithm = ASN1Sequence()
     ..add(ASN1ObjectIdentifier.fromComponentString(_ecPublicKeyOid))
-    ..add(ASN1ObjectIdentifier.fromComponentString(_prime256v1Oid));
+    ..add(ASN1ObjectIdentifier.fromComponentString(_oidOf(curve)));
 
   final ASN1Sequence outer = ASN1Sequence()
     ..add(algorithm)
@@ -129,18 +196,22 @@ String encodeEcPublicKeyToPem(ECPublicKey key) {
   return _wrapPem(_beginPublicKey, _endPublicKey, outer.encodedBytes);
 }
 
-/// Decodes a P-256 private key from a SEC 1 or PKCS#8 PEM.
+/// Decodes a P-256, P-384 or P-521 private key from a SEC 1 or PKCS#8 PEM.
 ///
 /// Throws a [FormatException] if [pem] is not a readable EC private key on
-/// P-256.
+/// one of those curves.
 ECPrivateKey decodeEcPrivateKeyFromPem(String pem) {
   final ASN1Sequence top = _parseSequence(_derFromPem(pem));
 
   // PKCS#8 wraps the SEC 1 structure in an OCTET STRING:
   //   PrivateKeyInfo ::= SEQUENCE { version, AlgorithmIdentifier, OCTET STRING }
   final ASN1Sequence sec1;
+  DPoPAlgorithm? declared;
   if (pem.contains(_beginPrivateKey)) {
-    _requireP256(_algorithmCurveOid(top, 1), 'PKCS#8 AlgorithmIdentifier');
+    declared = _requireSupported(
+      _algorithmCurveOid(top, 1),
+      'PKCS#8 AlgorithmIdentifier',
+    );
     sec1 = _parseSequence(_octetsAt(top, 2, 'PKCS#8 privateKey'));
   } else {
     sec1 = top;
@@ -148,37 +219,52 @@ ECPrivateKey decodeEcPrivateKeyFromPem(String pem) {
 
   // RFC 5915 makes `parameters [0]` optional; check it when it is there.
   if (sec1.elements.length > 2 && sec1.elements[2].tag == _tagParameters) {
-    _requireP256(_taggedOid(sec1.elements[2]), 'SEC 1 parameters');
+    declared = _requireSupported(
+      _taggedOid(sec1.elements[2]),
+      'SEC 1 parameters',
+    );
   }
 
-  final BigInt d = os2ip(_octetsAt(sec1, 1, 'SEC 1 privateKey'));
-  final ECDomainParameters parameters = p256();
+  final Uint8List scalarOctets = _octetsAt(sec1, 1, 'SEC 1 privateKey');
+  // With no declared curve, the octet length is all there is to go on, and
+  // it is fixed by RFC 5915 §3: a 48 octet scalar is not a P-256 one.
+  final DPoPAlgorithm algorithm =
+      declared ?? _algorithmByScalarLength(scalarOctets.length);
+  final BigInt d = os2ip(scalarOctets);
+  final ECDomainParameters parameters = domainFor(algorithm);
   if (d == BigInt.zero || d >= parameters.n) {
-    throw const FormatException('EC private scalar is out of range for P-256.');
+    throw FormatException(
+      'EC private scalar is out of range for ${algorithm.curve}.',
+    );
   }
   return ECPrivateKey(d, parameters);
 }
 
-/// Decodes a P-256 public key from an SPKI PEM.
+/// Decodes a P-256, P-384 or P-521 public key from an SPKI PEM.
 ///
 /// Throws a [FormatException] if [pem] is not a readable EC public key on
-/// P-256.
+/// one of those curves.
 ECPublicKey decodeEcPublicKeyFromPem(String pem) {
   final ASN1Sequence top = _parseSequence(_derFromPem(pem));
   if (top.elements.length < 2) {
     throw const FormatException('SPKI structure is truncated.');
   }
-  _requireP256(_algorithmCurveOid(top, 0), 'SPKI AlgorithmIdentifier');
+  final DPoPAlgorithm algorithm = _requireSupported(
+    _algorithmCurveOid(top, 0),
+    'SPKI AlgorithmIdentifier',
+  );
 
   final ASN1Object bits = top.elements[1];
   if (bits is! ASN1BitString) {
     throw const FormatException('SPKI subjectPublicKey is not a BIT STRING.');
   }
 
-  final ECDomainParameters parameters = p256();
+  final ECDomainParameters parameters = domainFor(algorithm);
   final ECPoint? q = _decodePoint(parameters, bits.stringValue);
   if (q == null) {
-    throw const FormatException('SPKI point is not a valid P-256 point.');
+    throw FormatException(
+      'SPKI point is not a valid ${algorithm.curve} point.',
+    );
   }
   return ECPublicKey(q, parameters);
 }
@@ -204,16 +290,28 @@ Uint8List i2osp(BigInt value, int outLen) {
   return out;
 }
 
-/// Rejects any curve but P-256, rather than reinterpreting another curve's
-/// scalar or point against P-256's parameters and failing later as a bad
-/// signature.
-void _requireP256(String? oid, String where) {
-  if (oid != _prime256v1Oid) {
-    throw FormatException(
-      'Unsupported curve in $where: ${oid ?? 'unreadable'}. This package '
-      'signs DPoP proofs on P-256 (ES256) only.',
-    );
+DPoPAlgorithm _algorithmByScalarLength(int octets) {
+  for (final DPoPAlgorithm algorithm in DPoPAlgorithm.values) {
+    if (octets <= algorithm.coordinateBytes) {
+      return algorithm;
+    }
   }
+  throw FormatException('EC private scalar of $octets octets is too long.');
+}
+
+/// The algorithm of the curve named by [oid], rejecting any curve but P-256,
+/// P-384 and P-521 rather than reinterpreting another curve's scalar or point
+/// against the wrong parameters and failing later as a bad signature.
+DPoPAlgorithm _requireSupported(String? oid, String where) {
+  for (final DPoPAlgorithm algorithm in DPoPAlgorithm.values) {
+    if (_oidOf(algorithm) == oid) {
+      return algorithm;
+    }
+  }
+  throw FormatException(
+    'Unsupported curve in $where: ${oid ?? 'unreadable'}. This package '
+    'signs DPoP proofs on P-256 (ES256), P-384 (ES384) and P-521 (ES512) only.',
+  );
 }
 
 /// The named-curve OID from an `AlgorithmIdentifier` SEQUENCE at [index]:

@@ -1,10 +1,12 @@
 name: dpop_client
 description: >-
-  DPoP proof JWTs for Dart (RFC 9449) — ES256 key handling, PEM and JWK
-  storage, JWK thumbprints, access-token binding and server-supplied nonces.
-version: 2.4.1
-homepage: https://github.com/CtrlAltDevelop
+  DPoP proof JWTs for Dart (RFC 9449) — ES256 and ES384 keys, PEM and JWK
+  storage, key rotation, JWK thumbprints, access-token binding, server-supplied
+  nonces and a proof validator for tests.
+version: 2.5.0
+homepage: https://ctrlaltdevelop.github.io/dpop_client/
 repository: https://github.com/CtrlAltDevelop/dpop_client
+documentation: https://pub.dev/documentation/dpop_client/latest/
 issue_tracker: https://github.com/CtrlAltDevelop/dpop_client/issues
 
 topics:
@@ -22,19 +24,19 @@ topics:
 # something the code needs — one floor across the packages is worth more than
 # a few months of extra reach on each of them.
 environment:
-  sdk: ^3.14.0
+  sdk: ^3.12.0
 
 dependencies:
-  asn1lib: ">=1.6.5 <2.0.0"
-  crypto: ">=3.0.7 <4.0.0"
+  asn1lib: ">=1.6.9 <2.0.0"
+  crypto: ">=3.0.8 <4.0.0"
   dart_jsonwebtoken: ">=3.4.1 <4.0.0"
   pointycastle: ">=4.0.0 <5.0.0"
-  uuid: ">=4.6.0 <5.0.0"
+  uuid: ">=4.7.0 <5.0.0"
 
 # Dev dependencies do not constrain consumers, so these track current.
 dev_dependencies:
-  lints: ">=6.0.0 <7.0.0"
-  test: ">=1.31.0 <2.0.0"
+  lints: ">=6.1.0 <7.0.0"
+  test: ">=1.34.0 <2.0.0"
 
 # The EC private key in the golden fixture is generated, pinned and used only
 # to make signatures deterministic in tests — see the header on the file. The
