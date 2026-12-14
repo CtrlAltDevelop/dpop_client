@@ -219,7 +219,7 @@ void main() {
         {...base}..remove('x'),
         {...base}..remove('y'),
         {...base, 'kty': 'RSA'},
-        {...base, 'crv': 'P-384'},
+        {...base, 'crv': 'P-521'},
         {...base, 'd': 'c2VjcmV0'},
       ]) {
         expect(() => dpopThumbprint(bad), throwsArgumentError, reason: '$bad');

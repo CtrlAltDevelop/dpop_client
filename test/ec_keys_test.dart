@@ -117,9 +117,9 @@ void main() {
   });
 
   group('unsupported curves are refused', () {
-    test('a P-384 private key is rejected, not reinterpreted', () {
+    test('a P-521 private key is rejected, not reinterpreted', () {
       expect(
-        () => DPoPKeyPair.fromPrivateKeyPem(p384PrivateKeyPem),
+        () => DPoPKeyPair.fromPrivateKeyPem(p521PrivateKeyPem),
         throwsA(isA<FormatException>()),
       );
     });

@@ -58,3 +58,13 @@ const String secp256k1PublicKeyPem = '''
 MFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAE9m0Wkashzo8AE0+I2NlEUxdls/pZlnc2
 ujICmbxc74hJUn3cO42GsLbqlTZA1Yp/TGoO/lYSSPQkDYlJ9djOPw==
 -----END PUBLIC KEY-----''';
+
+/// A P-521 private key: a NIST curve this package still does not support.
+const String p521PrivateKeyPem = '''
+-----BEGIN EC PRIVATE KEY-----
+MIHcAgEBBEIB6Fjjc3lIm1lPBlicBcxM/wXKvJTtW4GYT2iG0J+hJHKIUJ3Tonk7
+HUiWZys9oac6+XpXNCgwAXl/0X35xvMEaZGgBwYFK4EEACOhgYkDgYYABAC8HuHf
+wVMNNDvs6Ugk8JoRDxxZLOgDUzT3GJUyvh6FrWKuWyHsNNdWxLuRpJ1/Cjk1AjqS
+ZCbeJ+celH/kKONGLQEWICnyoc8BDXHDNUj6NuJWNX/VJSjnHPTY37rNm2Y+pWZj
+Zd/A17JLBAtV7Crty1D/q6l7CebKb+l6zHs58LDdAQ==
+-----END EC PRIVATE KEY-----''';
