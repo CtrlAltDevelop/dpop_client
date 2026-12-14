@@ -11,7 +11,7 @@
 [![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/dpop_client/)
 
 DPoP proof JWTs for Dart, as specified by
-[RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) — ES256 and ES384 key
+[RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) — ES256, ES384 and ES512 key
 handling, PEM and JWK storage, automatic key rotation, JWK thumbprints,
 access-token binding, server-supplied nonces and a proof validator for tests.
 
@@ -58,7 +58,7 @@ Flutter SDK installed.
 ## Keys
 
 `DPoPKeyPair` wraps an ES256 (P-256) pair by default — the pairing
-authorization servers actually implement — or an ES384 (P-384) one, below.
+authorization servers actually implement — or an ES384 (P-384) or ES512 (P-521) one, below.
 
 ```dart
 final keyPair = DPoPKeyPair.generate();
@@ -194,22 +194,23 @@ The token comes from the proof itself rather than a second argument, so the
 without an access token — the token request itself — and no `Authorization`
 header is produced, matching the absent `ath`.
 
-### Other algorithms: ES384
+### Other algorithms: ES384 and ES512
 
 ES256 is the default. Where a server asks for a larger curve, generate a P-384
-key and everything else works unchanged — the proof header says `ES384`, the
-signature is the 96 byte `r || s`, and PEM, JWK, thumbprints and
-`DPoPSignerClient` all follow the key's curve:
+(or P-521) key and everything else works unchanged — the proof header says
+`ES384` (or `ES512`), the signature is the 96 byte (132 byte for ES512)
+`r || s`, and PEM, JWK, thumbprints and `DPoPSignerClient` all follow the key's
+curve:
 
 ```dart
 final keyPair = DPoPKeyPair.generate(algorithm: DPoPAlgorithm.es384);
 final proof = DPoPClient(keyPair).createProof(url: url, method: 'GET');
 ```
 
-A `DPoPSigner` whose `publicJwk` is `crv: P-384` signs ES384 the same way.
-Both algorithms are deterministic (RFC 6979); the tests pin them to the RFC's
-published signatures and verify them with OpenSSL. P-521 and other curves are
-refused, not reinterpreted.
+A `DPoPSigner` whose `publicJwk` is `crv: P-384` signs ES384 the same way, and
+`crv: P-521` signs ES512. Each algorithm is deterministic (RFC 6979); the tests
+pin them to the RFC's published signatures and verify them with OpenSSL. Other
+curves are refused, not reinterpreted.
 
 ### Key storage and rotation
 
@@ -427,7 +428,7 @@ verify is `u1 * G + u2 * Q`: the first product comes from the comb, the second
 from a Jacobian double-and-add with mixed additions that divides once at the
 end. **~1.0 ms against ~4.1 ms** for pointycastle's `ECDSASigner` on the Dart
 VM, and the tests check every verdict against it, including corrupted
-signatures and out-of-range scalars. ES384 uses pointycastle's own curve code,
+signatures and out-of-range scalars. ES384 and ES512 use pointycastle's own curve code,
 so it is slower on both sides.
 
 ## Verifying a proof
@@ -465,8 +466,9 @@ proof unless you pass `checkHeaderType: false` — a DPoP proof is typed
 
 ## Scope
 
-- ES256 (P-256) and ES384 (P-384). RFC 9449 permits other algorithms; servers
-  rarely do. A key on any other curve is refused, not reinterpreted.
+- ES256 (P-256), ES384 (P-384) and ES512 (P-521). RFC 9449 permits other
+  algorithms; servers rarely do. A key on any other curve is refused, not
+  reinterpreted.
 - Signing, plus a validator for tests and prototypes. No HTTP client —
   `DPoPNonceStore` reads a header map you hand it and never sends anything
   itself.
