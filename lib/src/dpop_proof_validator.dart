@@ -1,0 +1,332 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:pointycastle/ecc/api.dart';
+
+import 'dpop_algorithm.dart';
+import 'ec_keys.dart';
+import 'encoding.dart';
+import 'jwk_thumbprint.dart';
+import 'jws_signature.dart';
+import 'unsigned_proof.dart';
+
+/// One reason [validateDPoPProof] refused a proof.
+enum DPoPProofProblem {
+  /// Not three base64url segments of which the first two are JSON objects.
+  malformed('not a well-formed JWT'),
+
+  /// The header's `typ` is not `dpop+jwt`.
+  badType('header typ is not dpop+jwt'),
+
+  /// The header's `alg` is none of the algorithms this package supports —
+  /// which rules out `none` and every symmetric algorithm.
+  unsupportedAlgorithm('header alg is not ES256 or ES384'),
+
+  /// The header's `jwk` is missing, is not an EC public key on the curve the
+  /// `alg` names, carries the private member `d`, or is off the curve.
+  badJwk('header jwk is not a valid public key for its alg'),
+
+  /// The signature is the wrong length or does not verify under the `jwk`.
+  badSignature('signature does not verify'),
+
+  /// A required claim (`htm`, `htu`, `iat`, `jti`) is missing or mistyped.
+  missingClaim('a required claim is missing or has the wrong type'),
+
+  /// `htm` is not the request's method.
+  methodMismatch('htm does not match the request method'),
+
+  /// `htu` is not the request's URI without query and fragment.
+  urlMismatch('htu does not match the request URI'),
+
+  /// `iat` is older than the allowed age.
+  expired('iat is too old'),
+
+  /// `iat` is further in the future than the allowed clock skew.
+  notYetValid('iat is in the future'),
+
+  /// The `jti` was already seen.
+  replayed('jti was already used'),
+
+  /// `ath` is absent or is not the hash of the access token.
+  tokenMismatch('ath does not match the access token'),
+
+  /// `nonce` is absent or is not the expected one.
+  nonceMismatch('nonce does not match the expected one');
+
+  const DPoPProofProblem(this.description);
+
+  /// A short human-readable sentence.
+  final String description;
+}
+
+/// The outcome of [validateDPoPProof].
+class DPoPProofValidation {
+  /// Creates a result. Built by [validateDPoPProof]; there is rarely a reason
+  /// to construct one.
+  const DPoPProofValidation({
+    required this.problems,
+    this.header = const <String, Object?>{},
+    this.claims = const <String, Object?>{},
+    this.algorithm,
+    this.thumbprint,
+  });
+
+  /// Everything wrong with the proof, in the order found. Empty when valid.
+  final List<DPoPProofProblem> problems;
+
+  /// The decoded JWT header, as far as it could be read.
+  final Map<String, Object?> header;
+
+  /// The decoded claims, as far as they could be read.
+  final Map<String, Object?> claims;
+
+  /// The algorithm in the header, or `null` if it is not a supported one.
+  final DPoPAlgorithm? algorithm;
+
+  /// The RFC 7638 thumbprint of the proof's `jwk` — what an access token's
+  /// `cnf.jkt` is compared to — or `null` if the key was unusable.
+  final String? thumbprint;
+
+  /// Whether the proof passed every check.
+  bool get isValid => problems.isEmpty;
+
+  @override
+  String toString() => isValid
+      ? 'DPoPProofValidation(valid)'
+      : 'DPoPProofValidation(${problems.map((DPoPProofProblem p) => p.description).join('; ')})';
+}
+
+/// Checks a DPoP proof the way a resource or authorization server does,
+/// following RFC 9449 §4.3, so a test can assert that what `DPoPClient` signs
+/// is what a server accepts.
+///
+/// [method] and [url] are the request the proof arrived on; [url] is reduced
+/// to its `htu` the way `DPoPClient.createProof` reduces it, so pass it as
+/// the server sees it. Give [accessToken] to require a matching `ath`, and
+/// [nonce] to require that nonce.
+///
+/// `iat` must be no older than [maxAge] and no more than [clockSkew] ahead of
+/// [now] (default: the current time). Pass [seenJtis] to reject a replayed
+/// `jti`: a proof that otherwise passes has its `jti` added to the set, so
+/// the same set can be handed to every call.
+///
+/// This is a **verification aid, not a hardened server library**: it has no
+/// shared replay store, no nonce issuance and no policy beyond the parameters.
+/// Use it to test clients and to prototype; give a production server the
+/// store-backed replay detection and nonce rotation it needs.
+///
+/// Never throws for bad input; every failure is a [DPoPProofProblem].
+DPoPProofValidation validateDPoPProof(
+  String proof, {
+  required String method,
+  required Uri url,
+  String? accessToken,
+  String? nonce,
+  DateTime? now,
+  Duration maxAge = const Duration(seconds: 60),
+  Duration clockSkew = const Duration(seconds: 5),
+  Set<String>? seenJtis,
+}) {
+  final List<String> segments = proof.split('.');
+  final Map<String, Object?>? header = segments.length == 3
+      ? _decodeObject(segments[0])
+      : null;
+  final Map<String, Object?>? claims = header == null
+      ? null
+      : _decodeObject(segments[1]);
+  if (header == null || claims == null) {
+    return const DPoPProofValidation(
+      problems: <DPoPProofProblem>[DPoPProofProblem.malformed],
+    );
+  }
+
+  final List<DPoPProofProblem> problems = <DPoPProofProblem>[];
+
+  if (header['typ'] != 'dpop+jwt') {
+    problems.add(DPoPProofProblem.badType);
+  }
+
+  final DPoPAlgorithm? algorithm = DPoPAlgorithm.fromJwa(header['alg']);
+  if (algorithm == null) {
+    problems.add(DPoPProofProblem.unsupportedAlgorithm);
+  }
+
+  final ECPublicKey? key = algorithm == null
+      ? null
+      : _publicKeyOf(header['jwk'], algorithm);
+  if (algorithm != null && key == null) {
+    problems.add(DPoPProofProblem.badJwk);
+  }
+  final String? thumbprint = key == null
+      ? null
+      : dpopThumbprint(_stringMembers(header['jwk']! as Map<Object?, Object?>));
+
+  if (key != null && algorithm != null) {
+    final Uint8List? signature = _decodeBytes(segments[2]);
+    final Uint8List signingInput = Uint8List.fromList(
+      utf8.encode('${segments[0]}.${segments[1]}'),
+    );
+    if (signature == null ||
+        !verifyJws(algorithm, key, signingInput, signature)) {
+      problems.add(DPoPProofProblem.badSignature);
+    }
+  }
+
+  _checkClaims(
+    claims,
+    problems,
+    method: method,
+    url: url,
+    accessToken: accessToken,
+    nonce: nonce,
+    now: now ?? DateTime.now(),
+    maxAge: maxAge,
+    clockSkew: clockSkew,
+    seenJtis: seenJtis,
+  );
+
+  if (problems.isEmpty) {
+    seenJtis?.add(claims['jti']! as String);
+  }
+  return DPoPProofValidation(
+    problems: List<DPoPProofProblem>.unmodifiable(problems),
+    header: Map<String, Object?>.unmodifiable(header),
+    claims: Map<String, Object?>.unmodifiable(claims),
+    algorithm: algorithm,
+    thumbprint: thumbprint,
+  );
+}
+
+void _checkClaims(
+  Map<String, Object?> claims,
+  List<DPoPProofProblem> problems, {
+  required String method,
+  required Uri url,
+  required String? accessToken,
+  required String? nonce,
+  required DateTime now,
+  required Duration maxAge,
+  required Duration clockSkew,
+  required Set<String>? seenJtis,
+}) {
+  final Object? htm = claims['htm'];
+  final Object? htu = claims['htu'];
+  final Object? iat = claims['iat'];
+  final Object? jti = claims['jti'];
+  if (htm is! String ||
+      htu is! String ||
+      iat is! int ||
+      jti is! String ||
+      jti.isEmpty) {
+    problems.add(DPoPProofProblem.missingClaim);
+  }
+
+  if (htm is String && htm != method) {
+    problems.add(DPoPProofProblem.methodMismatch);
+  }
+  if (htu is String && htu != UnsignedProof.htuOf(url)) {
+    problems.add(DPoPProofProblem.urlMismatch);
+  }
+  if (iat is int) {
+    final Duration age = now.difference(
+      DateTime.fromMillisecondsSinceEpoch(iat * 1000, isUtc: true),
+    );
+    if (age > maxAge) {
+      problems.add(DPoPProofProblem.expired);
+    } else if (age < -clockSkew) {
+      problems.add(DPoPProofProblem.notYetValid);
+    }
+  }
+  if (jti is String && (seenJtis?.contains(jti) ?? false)) {
+    problems.add(DPoPProofProblem.replayed);
+  }
+  if (accessToken != null &&
+      claims['ath'] !=
+          base64UrlUnpadded(sha256.convert(utf8.encode(accessToken)).bytes)) {
+    problems.add(DPoPProofProblem.tokenMismatch);
+  }
+  if (nonce != null && claims['nonce'] != nonce) {
+    problems.add(DPoPProofProblem.nonceMismatch);
+  }
+}
+
+Uint8List? _decodeBytes(String segment) {
+  // JOSE is unpadded base64url; refuse anything else so two encodings of one
+  // proof cannot both be accepted.
+  if (!RegExp(r'^[A-Za-z0-9_-]*$').hasMatch(segment)) {
+    return null;
+  }
+  try {
+    return base64Url.decode(base64Url.normalize(segment));
+  } on FormatException {
+    return null;
+  }
+}
+
+Map<String, Object?>? _decodeObject(String segment) {
+  final Uint8List? bytes = _decodeBytes(segment);
+  if (bytes == null) {
+    return null;
+  }
+  try {
+    final Object? decoded = jsonDecode(utf8.decode(bytes));
+    return decoded is Map<String, dynamic>
+        ? Map<String, Object?>.of(decoded)
+        : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// The string-valued members of [jwk]; a thumbprint reads nothing else.
+Map<String, String> _stringMembers(Map<Object?, Object?> jwk) =>
+    <String, String>{
+      for (final MapEntry<Object?, Object?> e in jwk.entries)
+        if (e.key is String && e.value is String)
+          e.key! as String: e.value! as String,
+    };
+
+/// The public key [jwk] describes, or `null` unless it is a public EC key on
+/// [algorithm]'s curve with full-width coordinates that lie on the curve.
+ECPublicKey? _publicKeyOf(Object? jwk, DPoPAlgorithm algorithm) {
+  if (jwk is! Map<Object?, Object?> ||
+      jwk['kty'] != 'EC' ||
+      jwk['crv'] != algorithm.curve ||
+      jwk.containsKey('d')) {
+    return null;
+  }
+  final Uint8List? x = _coordinate(jwk['x'], algorithm.coordinateBytes);
+  final Uint8List? y = _coordinate(jwk['y'], algorithm.coordinateBytes);
+  if (x == null || y == null) {
+    return null;
+  }
+  final ECDomainParameters parameters = domainFor(algorithm);
+  final BigInt px = os2ip(x);
+  final BigInt py = os2ip(y);
+  if (!_isOnCurve(parameters, px, py)) {
+    return null;
+  }
+  return ECPublicKey(parameters.curve.createPoint(px, py), parameters);
+}
+
+Uint8List? _coordinate(Object? value, int width) {
+  if (value is! String) {
+    return null;
+  }
+  final Uint8List? bytes = _decodeBytes(value);
+  return bytes != null && bytes.length == width ? bytes : null;
+}
+
+/// Whether `(x, y)` satisfies `y^2 = x^3 + ax + b` over the curve's field,
+/// with both coordinates reduced.
+bool _isOnCurve(ECDomainParameters parameters, BigInt x, BigInt y) {
+  final dynamic curve = parameters.curve;
+  final BigInt p = curve.q as BigInt;
+  if (x >= p || y >= p) {
+    return false;
+  }
+  final BigInt a = (curve.a as ECFieldElement).toBigInteger()!;
+  final BigInt b = (curve.b as ECFieldElement).toBigInteger()!;
+  return (y * y) % p == (x * x % p * x + a * x + b) % p;
+}

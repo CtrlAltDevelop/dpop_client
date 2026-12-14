@@ -89,8 +89,14 @@ void main() {
 
     test('passes within clock skew of the future and the past', () {
       final String token = proof().token;
-      expect(check(token, at: now.add(const Duration(seconds: 59))).isValid, isTrue);
-      expect(check(token, at: now.subtract(const Duration(seconds: 4))).isValid, isTrue);
+      expect(
+        check(token, at: now.add(const Duration(seconds: 59))).isValid,
+        isTrue,
+      );
+      expect(
+        check(token, at: now.subtract(const Duration(seconds: 4))).isValid,
+        isTrue,
+      );
     });
   });
 
@@ -165,19 +171,35 @@ void main() {
 
     test('a failed proof is not recorded as seen', () {
       final Set<String> seen = <String>{};
-      check(proof(jwtId: 'zzz').token, at: now.add(const Duration(hours: 1)), seenJtis: seen);
+      check(
+        proof(jwtId: 'zzz').token,
+        at: now.add(const Duration(hours: 1)),
+        seenJtis: seen,
+      );
       expect(seen, isEmpty);
     });
 
     test('access token binding', () {
       final String token = proof(accessToken: 'tok').token;
-      expectProblem(check(token, accessToken: 'different'), DPoPProofProblem.tokenMismatch);
-      expectProblem(check(proof().token, accessToken: 'tok'), DPoPProofProblem.tokenMismatch);
+      expectProblem(
+        check(token, accessToken: 'different'),
+        DPoPProofProblem.tokenMismatch,
+      );
+      expectProblem(
+        check(proof().token, accessToken: 'tok'),
+        DPoPProofProblem.tokenMismatch,
+      );
     });
 
     test('nonce', () {
-      expectProblem(check(proof(nonce: 'a').token, nonce: 'b'), DPoPProofProblem.nonceMismatch);
-      expectProblem(check(proof().token, nonce: 'b'), DPoPProofProblem.nonceMismatch);
+      expectProblem(
+        check(proof(nonce: 'a').token, nonce: 'b'),
+        DPoPProofProblem.nonceMismatch,
+      );
+      expectProblem(
+        check(proof().token, nonce: 'b'),
+        DPoPProofProblem.nonceMismatch,
+      );
     });
 
     test('wrong typ and unsupported alg', () {
@@ -229,8 +251,14 @@ void main() {
     test('truncated and all-zero signatures are refused', () {
       final String token = proof().token;
       final List<String> p = token.split('.');
-      expectProblem(check('${p[0]}.${p[1]}.${b64(List<int>.filled(63, 1))}'), DPoPProofProblem.badSignature);
-      expectProblem(check('${p[0]}.${p[1]}.${b64(List<int>.filled(64, 0))}'), DPoPProofProblem.badSignature);
+      expectProblem(
+        check('${p[0]}.${p[1]}.${b64(List<int>.filled(63, 1))}'),
+        DPoPProofProblem.badSignature,
+      );
+      expectProblem(
+        check('${p[0]}.${p[1]}.${b64(List<int>.filled(64, 0))}'),
+        DPoPProofProblem.badSignature,
+      );
     });
   });
 }
