@@ -1,13 +1,3 @@
-## 2.6.0
-
-### Added
-
-- **`validateDPoPProof` key binding.** `expectedJkt` requires the proof's key
-  to have that thumbprint; `requireTokenBinding` requires the access token's
-  `cnf.jkt` to name the proof's key and fails closed for an opaque, unbound or
-  missing token. Both report the new `DPoPProofProblem.keyMismatch`. Existing
-  calls are unaffected.
-
 ## 2.5.0
 
 ### Added
@@ -20,6 +10,10 @@
   and other curves are still refused. Signatures are deterministic (RFC 6979)
   and tested against the RFC's published P-256 and P-384 vectors and verified
   with OpenSSL.
+- **ES512.** `DPoPKeyPair.generate(algorithm: DPoPAlgorithm.es512)` makes a
+  P-521 key with header `alg: ES512` and a 132 byte `r || s` signature; PEM,
+  JWK, thumbprints, `DPoPSignerClient` and `validateDPoPProof` follow the
+  curve as they do for ES384.
 - **`DPoPKeyStorage`** — three methods, `read`, `write`, `delete`, over one
   opaque string — is the seam for a platform keystore, with
   `InMemoryDPoPKeyStorage` for tests.
@@ -41,6 +35,11 @@
   and that it lies on the curve, the signature, `htm`, `htu`, `iat`, `jti`
   replay, `ath` and `nonce`. A verification aid for tests, not a hardened
   server.
+- **`validateDPoPProof` key binding.** `expectedJkt` requires the proof's key
+  to have that thumbprint; `requireTokenBinding` requires the access token's
+  `cnf.jkt` to name the proof's key and fails closed for an opaque, unbound or
+  missing token. Both report the new `DPoPProofProblem.keyMismatch`. Existing
+  calls are unaffected.
 
 ### Changed
 
