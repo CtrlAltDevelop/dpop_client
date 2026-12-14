@@ -52,7 +52,12 @@ enum DPoPProofProblem {
   tokenMismatch('ath does not match the access token'),
 
   /// `nonce` is absent or is not the expected one.
-  nonceMismatch('nonce does not match the expected one');
+  nonceMismatch('nonce does not match the expected one'),
+
+  /// The proof's key is not the one required: its thumbprint differs from
+  /// `expectedJkt`, or from the access token's `cnf.jkt` under
+  /// `requireTokenBinding` (including a token with no readable `cnf.jkt`).
+  keyMismatch('proof key does not match the expected key thumbprint');
 
   const DPoPProofProblem(this.description);
 
@@ -106,6 +111,12 @@ class DPoPProofValidation {
 /// the server sees it. Give [accessToken] to require a matching `ath`, and
 /// [nonce] to require that nonce.
 ///
+/// Give [expectedJkt] to require the proof's key to have that RFC 7638
+/// thumbprint. Set [requireTokenBinding] to require [accessToken] to be a JWT
+/// whose `cnf.jkt` is the proof's key (RFC 9449 §6); it fails closed, so an
+/// opaque token, a missing [accessToken] or an unreadable `cnf.jkt` is a
+/// [DPoPProofProblem.keyMismatch]. The token is not otherwise verified.
+///
 /// `iat` must be no older than [maxAge] and no more than [clockSkew] ahead of
 /// [now] (default: the current time). Pass [seenJtis] to reject a replayed
 /// `jti`: a proof that otherwise passes has its `jti` added to the set, so
@@ -127,6 +138,8 @@ DPoPProofValidation validateDPoPProof(
   Duration maxAge = const Duration(seconds: 60),
   Duration clockSkew = const Duration(seconds: 5),
   Set<String>? seenJtis,
+  String? expectedJkt,
+  bool requireTokenBinding = false,
 }) {
   final List<String> segments = proof.split('.');
   final Map<String, Object?>? header = segments.length == 3
@@ -185,6 +198,12 @@ DPoPProofValidation validateDPoPProof(
     clockSkew: clockSkew,
     seenJtis: seenJtis,
   );
+
+  final String? boundJkt = requireTokenBinding ? _boundJkt(accessToken) : null;
+  if ((expectedJkt != null && thumbprint != expectedJkt) ||
+      (requireTokenBinding && (boundJkt == null || thumbprint != boundJkt))) {
+    problems.add(DPoPProofProblem.keyMismatch);
+  }
 
   if (problems.isEmpty) {
     seenJtis?.add(claims['jti']! as String);
@@ -249,6 +268,17 @@ void _checkClaims(
   if (nonce != null && claims['nonce'] != nonce) {
     problems.add(DPoPProofProblem.nonceMismatch);
   }
+}
+
+/// The `cnf.jkt` of a JWT [token], or `null` if it has none that is a string.
+String? _boundJkt(String? token) {
+  final List<String> parts = token?.split('.') ?? const <String>[];
+  final Map<String, Object?>? payload = parts.length == 3
+      ? _decodeObject(parts[1])
+      : null;
+  final Object? cnf = payload?['cnf'];
+  final Object? jkt = cnf is Map<Object?, Object?> ? cnf['jkt'] : null;
+  return jkt is String ? jkt : null;
 }
 
 Uint8List? _decodeBytes(String segment) {
