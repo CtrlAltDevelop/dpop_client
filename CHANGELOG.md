@@ -1,3 +1,46 @@
+## 2.5.0
+
+### Added
+
+- **ES384.** `DPoPKeyPair.generate(algorithm: DPoPAlgorithm.es384)` makes a
+  P-384 key, and PEM, JWK, thumbprints and proofs follow the key's curve:
+  header `alg: ES384`, a 96 byte `r || s` signature. `DPoPSignerClient` infers
+  the algorithm from a signer's `crv`, so a keystore-held P-384 key needs no
+  new interface. `DPoPKeyPair.algorithm` reports it. ES256 stays the default,
+  and other curves are still refused. Signatures are deterministic (RFC 6979)
+  and tested against the RFC's published P-256 and P-384 vectors and verified
+  with OpenSSL.
+- **`DPoPKeyStorage`** — three methods, `read`, `write`, `delete`, over one
+  opaque string — is the seam for a platform keystore, with
+  `InMemoryDPoPKeyStorage` for tests.
+- **`DPoPKeyRotator`** keeps a key in a `DPoPKeyStorage` and replaces it once
+  it is older than `maxAge` (default 30 days), on `rotate()`, or never if you
+  call neither. It serialises calls, writes the new key before the optional
+  `onRotated` callback runs, exposes `previousThumbprint` to spot tokens bound
+  to the old key, and throws on an unreadable record rather than silently
+  replacing the key.
+- **Nonce expiry and bounds.** `DPoPNonceStore(ttl:, maxEntries:)` stops
+  offering a nonce older than `ttl` and drops the least recently used origin
+  beyond `maxEntries` (default 256). Both are optional; the default store
+  behaves as before.
+- **`DPoPNonceStore.sendWithRetry`** is the send, read-nonce, retry-once loop
+  written once. It retries on `401` or `400` only, and only for a nonce the
+  store had not tried.
+- **`validateDPoPProof`** checks a proof as a server does (RFC 9449 §4.3) and
+  returns every failure as a `DPoPProofProblem`: `typ`, `alg`, the public JWK
+  and that it lies on the curve, the signature, `htm`, `htu`, `iat`, `jti`
+  replay, `ath` and `nonce`. A verification aid for tests, not a hardened
+  server.
+
+### Changed
+
+- ES256 verification and variable-base point multiplication are faster:
+  a Jacobian ladder with mixed additions, about four times quicker than
+  pointycastle's affine one (~1.0 ms against ~4.1 ms per verify). Signing is
+  unchanged.
+- A P-384 key or JWK is now accepted where 2.4 threw; code that relied on
+  that rejection should check `keyPair.algorithm` instead.
+
 ## 2.4.1
 
 - Licensed under BSD-3-Clause. Requires a newer Dart SDK; dependencies upgraded. No change to the public API.
