@@ -105,14 +105,17 @@ void main() {
       expect(storage.writes, 1);
     });
 
-    test('a corrupt record throws instead of silently replacing the key', () async {
-      storage.value = '{not json';
-      await expectLater(rotator().current(), throwsFormatException);
-      storage.value = jsonEncode(<String, Object>{'v': 99});
-      await expectLater(rotator().current(), throwsFormatException);
-      expect(storage.value, isNotNull);
-      expect(storage.writes, 0);
-    });
+    test(
+      'a corrupt record throws instead of silently replacing the key',
+      () async {
+        storage.value = '{not json';
+        await expectLater(rotator().current(), throwsFormatException);
+        storage.value = jsonEncode(<String, Object>{'v': 99});
+        await expectLater(rotator().current(), throwsFormatException);
+        expect(storage.value, isNotNull);
+        expect(storage.writes, 0);
+      },
+    );
   });
 
   group('rotate', () {
