@@ -1,5 +1,7 @@
 # dpop_client
 
+**▶ [Live demo](https://ctrlaltdevelop.github.io/dpop_client/)** — try it in the browser.
+
 [![pub package](https://img.shields.io/pub/v/dpop_client.svg)](https://pub.dev/packages/dpop_client)
 [![pub points](https://img.shields.io/pub/points/dpop_client)](https://pub.dev/packages/dpop_client/score)
 [![CI](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml)
@@ -13,9 +15,7 @@ DPoP proof JWTs for Dart, as specified by
 and JWK storage, JWK thumbprints, access-token binding and server-supplied
 nonces.
 
-Pure Dart, so it works in Flutter apps, server code and CLIs alike. Try it in
-the browser at
-[ctrlaltdevelop.github.io/dpop_client](https://ctrlaltdevelop.github.io/dpop_client/).
+Pure Dart, so it works in Flutter apps, server code and CLIs alike.
 
 ```dart
 final keyPair = DPoPKeyPair.generate();
