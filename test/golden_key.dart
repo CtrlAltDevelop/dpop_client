@@ -59,12 +59,11 @@ MFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAE9m0Wkashzo8AE0+I2NlEUxdls/pZlnc2
 ujICmbxc74hJUn3cO42GsLbqlTZA1Yp/TGoO/lYSSPQkDYlJ9djOPw==
 -----END PUBLIC KEY-----''';
 
-/// A P-521 private key: a NIST curve this package still does not support.
-const String p521PrivateKeyPem = '''
+/// A secp256k1 private key: a curve this package does not support, with the
+/// same field size as P-256.
+const String secp256k1PrivateKeyPem = '''
 -----BEGIN EC PRIVATE KEY-----
-MIHcAgEBBEIB6Fjjc3lIm1lPBlicBcxM/wXKvJTtW4GYT2iG0J+hJHKIUJ3Tonk7
-HUiWZys9oac6+XpXNCgwAXl/0X35xvMEaZGgBwYFK4EEACOhgYkDgYYABAC8HuHf
-wVMNNDvs6Ugk8JoRDxxZLOgDUzT3GJUyvh6FrWKuWyHsNNdWxLuRpJ1/Cjk1AjqS
-ZCbeJ+celH/kKONGLQEWICnyoc8BDXHDNUj6NuJWNX/VJSjnHPTY37rNm2Y+pWZj
-Zd/A17JLBAtV7Crty1D/q6l7CebKb+l6zHs58LDdAQ==
+MHQCAQEEINv0vuCvnPMOjKGHQgVdGk9HF8UtJiIYeavk/agNTiEooAcGBSuBBAAK
+oUQDQgAEi+a4DPcAEgeY51CHNTepledYOKMMo58/vrye5PeR831ODJCTADgSAzYC
+eizGAnc02h8KNe2DUQEqWjx8sp2Wwg==
 -----END EC PRIVATE KEY-----''';

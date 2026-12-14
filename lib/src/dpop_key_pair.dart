@@ -11,7 +11,7 @@ import 'encoding.dart';
 import 'jwk_thumbprint.dart';
 import 'jws_signature.dart';
 
-/// An ES256 or ES384 key pair used to sign DPoP proofs.
+/// An ES256, ES384 or ES512 key pair used to sign DPoP proofs.
 ///
 /// Generate one per installation with [DPoPKeyPair.generate], persist
 /// [privateKeyPem], and restore it on the next launch with
@@ -36,7 +36,7 @@ import 'jws_signature.dart';
 class DPoPKeyPair implements DPoPSigner {
   /// Wraps an already-constructed key pair.
   ///
-  /// Both halves must belong to the same curve, P-256 or P-384. Prefer [generate],
+  /// Both halves must belong to the same curve, P-256, P-384 or P-521. Prefer [generate],
   /// [fromPrivateKeyPem] or [fromPem] unless the keys came from somewhere
   /// this package cannot read.
   ///
@@ -127,7 +127,7 @@ class DPoPKeyPair implements DPoPSigner {
     if (kty != 'EC' || algorithm == null) {
       throw FormatException(
         'JWK is kty "$kty", crv "$crv"; this package signs DPoP proofs with '
-        'ES256 over P-256 or ES384 over P-384 only.',
+        'ES256 over P-256, ES384 over P-384 or ES512 over P-521 only.',
       );
     }
 
@@ -277,7 +277,7 @@ class DPoPKeyPair implements DPoPSigner {
   Map<String, String> get publicJwk => jwk;
 
   /// Signs [message] in process, as [DPoPSigner] requires, returning the
-  /// `r || s` form: 64 bytes for ES256, 96 for ES384. Completes at once; `DPoPClient` is the
+  /// `r || s` form: 64 bytes for ES256, 96 for ES384, 132 for ES512. Completes at once; `DPoPClient` is the
   /// synchronous way to sign proofs with this key.
   @override
   Future<Uint8List> sign(Uint8List message) async =>
@@ -336,8 +336,8 @@ class DPoPKeyPair implements DPoPSigner {
       throw ArgumentError.value(
         privateKey,
         'privateKey',
-        'must be a P-256 or P-384 key; this package signs DPoP proofs with '
-            'ES256 and ES384 only',
+        'must be a P-256, P-384 or P-521 key; this package signs DPoP proofs with '
+            'ES256, ES384 and ES512 only',
       );
     }
     final DPoPAlgorithm? pub = algorithmOf(publicKey.parameters);
@@ -346,8 +346,8 @@ class DPoPKeyPair implements DPoPSigner {
         publicKey,
         'publicKey',
         pub == null
-            ? 'must be a P-256 or P-384 key; this package signs DPoP proofs '
-                  'with ES256 and ES384 only'
+            ? 'must be a P-256, P-384 or P-521 key; this package signs DPoP proofs '
+                  'with ES256, ES384 and ES512 only'
             : 'is on ${pub.curve} but the private key is on ${priv.curve}',
       );
     }

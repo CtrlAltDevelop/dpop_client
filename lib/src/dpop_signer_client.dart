@@ -61,7 +61,7 @@ class DPoPSignerClient {
   /// Failures arrive as a failed future, never a silently unsigned proof: an
   /// [ArgumentError] for a bad [url] or a JWK that is not a public P-256 key,
   /// a [StateError] if the signer returns anything but the `r || s` signature
-  /// of its curve's algorithm (64 bytes for P-256, 96 for P-384), and whatever the signer itself throws.
+  /// of its curve's algorithm (64 bytes for P-256, 96 for P-384, 132 for P-521), and whatever the signer itself throws.
   Future<DPoPProof> createProof({
     required Uri url,
     required String method,

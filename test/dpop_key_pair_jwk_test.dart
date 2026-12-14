@@ -149,7 +149,7 @@ void main() {
       expect(
         () => DPoPKeyPair.fromPrivateJwk(<String, Object?>{
           'kty': 'EC',
-          'crv': 'P-521',
+          'crv': 'P-256K',
           'd': golden.privateJwk['d'],
         }),
         throwsFormatException,

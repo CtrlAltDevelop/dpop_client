@@ -21,7 +21,7 @@ enum DPoPProofProblem {
 
   /// The header's `alg` is none of the algorithms this package supports —
   /// which rules out `none` and every symmetric algorithm.
-  unsupportedAlgorithm('header alg is not ES256 or ES384'),
+  unsupportedAlgorithm('header alg is not ES256, ES384 or ES512'),
 
   /// The header's `jwk` is missing, is not an EC public key on the curve the
   /// `alg` names, carries the private member `d`, or is off the curve.

@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'dpop_algorithm.dart';
 import 'encoding.dart';
 
-/// The RFC 7638 SHA-256 thumbprint of a P-256 or P-384 public JWK — the `jkt` an
+/// The RFC 7638 SHA-256 thumbprint of a P-256, P-384 or P-521 public JWK — the `jkt` an
 /// authorization server binds a DPoP access token to.
 ///
 /// Use it to learn a key's `jkt` before any proof exists, for a key held where
@@ -16,7 +16,7 @@ import 'encoding.dart';
 /// Only `kty`, `crv`, `x` and `y` take part, as RFC 7638 §3.2 requires; any
 /// other member (`use`, `alg`, `kid`, `ext`, `key_ops`) is ignored.
 ///
-/// Throws an [ArgumentError] if [publicJwk] is not an EC P-256 or P-384 key, lacks a
+/// Throws an [ArgumentError] if [publicJwk] is not an EC P-256, P-384 or P-521 key, lacks a
 /// coordinate, or carries the private member `d` — a thumbprint of a JWK that
 /// should never have left the keystore is a sign something is wrong upstream.
 String dpopThumbprint(Map<String, String> publicJwk) {
@@ -32,8 +32,9 @@ String dpopThumbprint(Map<String, String> publicJwk) {
     throw ArgumentError.value(
       publicJwk,
       'publicJwk',
-      'must be an EC P-256 or P-384 key (kty EC, crv P-256 or P-384); this '
-          'package signs DPoP proofs with ES256 and ES384 only',
+      'must be an EC P-256, P-384 or P-521 key (kty EC, crv P-256, P-384 or '
+          'P-521); this package signs DPoP proofs with ES256, ES384 and ES512 '
+          'only',
     );
   }
   final String? x = publicJwk['x'];

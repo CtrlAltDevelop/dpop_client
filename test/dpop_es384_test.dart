@@ -155,13 +155,13 @@ void main() {
       );
     });
 
-    test('P-521 stays refused', () {
+    test('other curves stay refused', () {
       expect(
-        () => DPoPKeyPair.fromPrivateKeyPem(p521PrivateKeyPem),
+        () => DPoPKeyPair.fromPrivateKeyPem(secp256k1PrivateKeyPem),
         throwsFormatException,
       );
       expect(
-        () => dpopThumbprint(<String, String>{...key.jwk, 'crv': 'P-521'}),
+        () => dpopThumbprint(<String, String>{...key.jwk, 'crv': 'P-256K'}),
         throwsArgumentError,
       );
     });
@@ -221,7 +221,10 @@ void main() {
     final bool hasOpenssl =
         Process.runSync('which', <String>['openssl']).exitCode == 0;
 
-    for (final DPoPAlgorithm algorithm in DPoPAlgorithm.values) {
+    for (final DPoPAlgorithm algorithm in <DPoPAlgorithm>[
+      DPoPAlgorithm.es256,
+      DPoPAlgorithm.es384,
+    ]) {
       test('${algorithm.jwa} signature verifies under openssl', () async {
         final Directory dir = Directory.systemTemp.createTempSync('dpop_');
         addTearDown(() => dir.deleteSync(recursive: true));

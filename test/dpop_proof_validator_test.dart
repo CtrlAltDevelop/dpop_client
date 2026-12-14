@@ -208,7 +208,7 @@ void main() {
         check(withHeader(token, part(token, 0)..['typ'] = 'JWT')),
         DPoPProofProblem.badType,
       );
-      for (final String alg in <String>['none', 'HS256', 'RS256', 'ES512']) {
+      for (final String alg in <String>['none', 'HS256', 'RS256', 'ES256K']) {
         expectProblem(
           check(withHeader(token, part(token, 0)..['alg'] = alg)),
           DPoPProofProblem.unsupportedAlgorithm,

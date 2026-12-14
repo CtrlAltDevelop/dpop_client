@@ -114,7 +114,7 @@ class UnsignedProof {
   /// Attaches [signature] and returns the finished proof.
   ///
   /// Throws a [StateError] if [signature] is not the `r || s` form of the
-  /// header's algorithm, 64 bytes for ES256 and 96 for ES384: a
+  /// header's algorithm, 64 bytes for ES256 and 96 for ES384 and 132 for ES512: a
   /// DER signature, the usual mistake with a platform keystore, would
   /// otherwise be sent and fail at the server as a bare `invalid_dpop_proof`.
   DPoPProof complete(Uint8List signature, {required String thumbprint}) {
