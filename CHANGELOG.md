@@ -1,3 +1,13 @@
+## Unreleased
+
+### Added
+
+- **`validateDPoPProof` key binding.** `expectedJkt` requires the proof's key
+  to have that thumbprint; `requireTokenBinding` requires the access token's
+  `cnf.jkt` to name the proof's key and fails closed for an opaque, unbound or
+  missing token. Both report the new `DPoPProofProblem.keyMismatch`. Existing
+  calls are unaffected.
+
 ## 2.5.0
 
 ### Added

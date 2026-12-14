@@ -453,7 +453,11 @@ It checks `typ`, a supported `alg` (so never `none` or a symmetric one), a
 public `jwk` that lies on the curve, the signature, `htm`, `htu`, `iat`
 against `maxAge` and `clockSkew`, a `jti` not in `seenJtis`, `ath` and
 `nonce`, and reports every failure as a `DPoPProofProblem` rather than
-throwing. It is a verification **aid**, not a hardened server: it has no
+throwing. Pass `expectedJkt` to require the proof's key to have that
+thumbprint, or `requireTokenBinding: true` (with `accessToken`) to require the
+token's `cnf.jkt` to name the proof's key; either mismatch is
+`DPoPProofProblem.keyMismatch`, and the binding check fails closed for an
+opaque or unbound token. It is a verification **aid**, not a hardened server: it has no
 shared replay store and no nonce issuance, which belong with the server. If
 you write a verifier on `dart_jsonwebtoken`, note that `JWT.verify` rejects a
 proof unless you pass `checkHeaderType: false` — a DPoP proof is typed
