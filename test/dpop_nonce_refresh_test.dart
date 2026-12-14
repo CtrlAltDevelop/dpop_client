@@ -76,7 +76,11 @@ void main() {
   });
 
   group('sendWithRetry', () {
-    Future<Reply> run(DPoPNonceStore store, List<Reply> replies, List<String?> seen) {
+    Future<Reply> run(
+      DPoPNonceStore store,
+      List<Reply> replies,
+      List<String?> seen,
+    ) {
       int call = 0;
       return store.sendWithRetry<Reply>(
         url: url,
@@ -91,40 +95,31 @@ void main() {
 
     test('retries once with the nonce the server issued', () async {
       final List<String?> seen = <String?>[];
-      final Reply result = await run(
-        DPoPNonceStore(),
-        const <Reply>[
-          Reply(401, {'DPoP-Nonce': 'n1'}),
-          Reply(200),
-        ],
-        seen,
-      );
+      final Reply result = await run(DPoPNonceStore(), const <Reply>[
+        Reply(401, {'DPoP-Nonce': 'n1'}),
+        Reply(200),
+      ], seen);
       expect(result.status, 200);
       expect(seen, <String?>[null, 'n1']);
     });
 
     test('also retries a 400 challenge, as token endpoints send', () async {
       final List<String?> seen = <String?>[];
-      final Reply result = await run(
-        DPoPNonceStore(),
-        const <Reply>[Reply(400, {'dpop-nonce': 'n1'}), Reply(200)],
-        seen,
-      );
+      final Reply result = await run(DPoPNonceStore(), const <Reply>[
+        Reply(400, {'dpop-nonce': 'n1'}),
+        Reply(200),
+      ], seen);
       expect(result.status, 200);
       expect(seen, hasLength(2));
     });
 
     test('never retries more than once', () async {
       final List<String?> seen = <String?>[];
-      final Reply result = await run(
-        DPoPNonceStore(),
-        const <Reply>[
-          Reply(401, {'dpop-nonce': 'n1'}),
-          Reply(401, {'dpop-nonce': 'n2'}),
-          Reply(200),
-        ],
-        seen,
-      );
+      final Reply result = await run(DPoPNonceStore(), const <Reply>[
+        Reply(401, {'dpop-nonce': 'n1'}),
+        Reply(401, {'dpop-nonce': 'n2'}),
+        Reply(200),
+      ], seen);
       expect(result.status, 401);
       expect(seen, hasLength(2));
     });
@@ -133,11 +128,9 @@ void main() {
       final DPoPNonceStore store = DPoPNonceStore()
         ..update(url, <String, String>{'dpop-nonce': 'n1'});
       final List<String?> seen = <String?>[];
-      final Reply result = await run(
-        store,
-        const <Reply>[Reply(401, {'dpop-nonce': 'n1'})],
-        seen,
-      );
+      final Reply result = await run(store, const <Reply>[
+        Reply(401, {'dpop-nonce': 'n1'}),
+      ], seen);
       expect(result.status, 401);
       expect(seen, hasLength(1));
     });
@@ -145,11 +138,9 @@ void main() {
     test('does not retry a success, but keeps its fresh nonce', () async {
       final DPoPNonceStore store = DPoPNonceStore();
       final List<String?> seen = <String?>[];
-      final Reply result = await run(
-        store,
-        const <Reply>[Reply(200, {'dpop-nonce': 'n9'})],
-        seen,
-      );
+      final Reply result = await run(store, const <Reply>[
+        Reply(200, {'dpop-nonce': 'n9'}),
+      ], seen);
       expect(result.status, 200);
       expect(seen, hasLength(1));
       expect(store.nonceFor(url), 'n9');
