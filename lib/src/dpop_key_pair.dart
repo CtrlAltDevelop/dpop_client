@@ -4,22 +4,24 @@ import 'dart:typed_data';
 import 'package:pointycastle/api.dart';
 import 'package:pointycastle/ecc/api.dart';
 
+import 'dpop_algorithm.dart';
 import 'dpop_signer.dart';
 import 'ec_keys.dart';
 import 'encoding.dart';
-import 'es256.dart';
 import 'jwk_thumbprint.dart';
+import 'jws_signature.dart';
 
-/// An ES256 key pair used to sign DPoP proofs.
+/// An ES256 or ES384 key pair used to sign DPoP proofs.
 ///
 /// Generate one per installation with [DPoPKeyPair.generate], persist
 /// [privateKeyPem], and restore it on the next launch with
 /// [DPoPKeyPair.fromPrivateKeyPem]. The public half is derived from the
 /// private scalar, so only the one PEM needs storing.
 ///
-/// RFC 9449 does not mandate an algorithm, but ES256 over P-256 is what
-/// authorization servers implement in practice, and it is the only pairing
-/// this package supports.
+/// RFC 9449 does not mandate an algorithm. ES256 over P-256 is what
+/// authorization servers implement in practice and is the default; pass
+/// `algorithm: DPoPAlgorithm.es384` to [DPoPKeyPair.generate] for P-384 where a
+/// server asks for it. Those are the two pairings this package supports.
 ///
 /// The private key is the client's proof of identity for every token bound to
 /// it: keep it in the platform keystore, not in plain preferences, and
@@ -34,34 +36,24 @@ import 'jwk_thumbprint.dart';
 class DPoPKeyPair implements DPoPSigner {
   /// Wraps an already-constructed key pair.
   ///
-  /// Both halves must belong to the P-256 curve. Prefer [generate],
+  /// Both halves must belong to the same curve, P-256 or P-384. Prefer [generate],
   /// [fromPrivateKeyPem] or [fromPem] unless the keys came from somewhere
   /// this package cannot read.
   ///
-  /// Throws an [ArgumentError] if either half is on another curve, which would
-  /// otherwise be published under a `crv` of `P-256` and fail at the server as
-  /// a bad signature.
-  DPoPKeyPair({required this.privateKey, required this.publicKey}) {
-    if (!isP256(privateKey.parameters)) {
-      throw ArgumentError.value(
-        privateKey,
-        'privateKey',
-        'must be a P-256 key; this package signs DPoP proofs with ES256 only',
-      );
-    }
-    if (!isP256(publicKey.parameters)) {
-      throw ArgumentError.value(
-        publicKey,
-        'publicKey',
-        'must be a P-256 key; this package signs DPoP proofs with ES256 only',
-      );
-    }
-  }
+  /// Throws an [ArgumentError] if either half is on another curve, or the two
+  /// halves are on different ones, which would otherwise be published under
+  /// the wrong `crv` and fail at the server as a bad signature.
+  DPoPKeyPair({required this.privateKey, required this.publicKey})
+    : algorithm = _algorithmOfPair(privateKey, publicKey);
 
-  /// Generates a fresh P-256 key pair from the platform's secure entropy.
-  factory DPoPKeyPair.generate() {
-    final AsymmetricKeyPair<ECPublicKey, ECPrivateKey> pair =
-        generateP256KeyPair();
+  /// Generates a fresh key pair from the platform's secure entropy: P-256 by
+  /// default, P-384 with `algorithm: DPoPAlgorithm.es384`.
+  factory DPoPKeyPair.generate({
+    DPoPAlgorithm algorithm = DPoPAlgorithm.es256,
+  }) {
+    final AsymmetricKeyPair<ECPublicKey, ECPrivateKey> pair = generateKeyPair(
+      algorithm,
+    );
     return DPoPKeyPair(privateKey: pair.privateKey, publicKey: pair.publicKey);
   }
 
@@ -131,10 +123,11 @@ class DPoPKeyPair implements DPoPSigner {
   factory DPoPKeyPair.fromPrivateJwk(Map<String, Object?> jwk) {
     final String kty = _member(jwk, 'kty') ?? '';
     final String crv = _member(jwk, 'crv') ?? '';
-    if (kty != 'EC' || crv != 'P-256') {
+    final DPoPAlgorithm? algorithm = DPoPAlgorithm.fromCurve(crv);
+    if (kty != 'EC' || algorithm == null) {
       throw FormatException(
         'JWK is kty "$kty", crv "$crv"; this package signs DPoP proofs with '
-        'ES256 over P-256 only.',
+        'ES256 over P-256 or ES384 over P-384 only.',
       );
     }
 
@@ -146,11 +139,11 @@ class DPoPKeyPair implements DPoPSigner {
       );
     }
 
-    final ECDomainParameters parameters = p256();
-    final BigInt scalar = _os2ipBase64Url(d, 'd');
+    final ECDomainParameters parameters = domainFor(algorithm);
+    final BigInt scalar = _os2ipBase64Url(d, 'd', algorithm.coordinateBytes);
     if (scalar == BigInt.zero || scalar >= parameters.n) {
-      throw const FormatException(
-        'JWK "d" is out of range for P-256; it must be a scalar in [1, n).',
+      throw FormatException(
+        'JWK "d" is out of range for $crv; it must be a scalar in [1, n).',
       );
     }
 
@@ -161,8 +154,10 @@ class DPoPKeyPair implements DPoPSigner {
     final String? y = _member(jwk, 'y');
     if (x != null && y != null) {
       final bool matches =
-          _os2ipBase64Url(x, 'x') == derived.x!.toBigInteger() &&
-          _os2ipBase64Url(y, 'y') == derived.y!.toBigInteger();
+          _os2ipBase64Url(x, 'x', algorithm.coordinateBytes) ==
+              derived.x!.toBigInteger() &&
+          _os2ipBase64Url(y, 'y', algorithm.coordinateBytes) ==
+              derived.y!.toBigInteger();
       if (!matches) {
         throw ArgumentError.value(
           <String>['x', 'y'],
@@ -197,10 +192,10 @@ class DPoPKeyPair implements DPoPSigner {
 
   /// A base64url JWK field as the integer it encodes.
   ///
-  /// JOSE writes these fixed-width — 32 octets on P-256 — and this package
+  /// JOSE writes these fixed-width — 32 octets on P-256, 48 on P-384 — and this package
   /// does too, but a shorter one from a minimal-length encoder is read all
   /// the same. Padding is optional, as it is throughout JOSE.
-  static BigInt _os2ipBase64Url(String value, String name) {
+  static BigInt _os2ipBase64Url(String value, String name, int width) {
     final Uint8List octets;
     try {
       octets = base64Url.decode(base64Url.normalize(value));
@@ -210,14 +205,17 @@ class DPoPKeyPair implements DPoPSigner {
         '${error.message}',
       );
     }
-    if (octets.isEmpty || octets.length > p256FieldBytes) {
+    if (octets.isEmpty || octets.length > width) {
       throw FormatException(
-        'JWK member "$name" is ${octets.length} octets; a P-256 field element '
-        'is at most $p256FieldBytes.',
+        'JWK member "$name" is ${octets.length} octets; a field element on '
+        'this curve is at most $width.',
       );
     }
     return os2ip(octets);
   }
+
+  /// Which algorithm this key signs with, fixed by its curve.
+  final DPoPAlgorithm algorithm;
 
   /// The signing half. Never leaves the device.
   final ECPrivateKey privateKey;
@@ -255,7 +253,7 @@ class DPoPKeyPair implements DPoPSigner {
   late final Map<String, String> privateJwk = Map<String, String>.unmodifiable(
     <String, String>{
       ...jwk,
-      'd': base64UrlUnpadded(i2osp(privateKey.d!, p256FieldBytes)),
+      'd': base64UrlUnpadded(i2osp(privateKey.d!, algorithm.coordinateBytes)),
     },
   );
 
@@ -279,11 +277,11 @@ class DPoPKeyPair implements DPoPSigner {
   Map<String, String> get publicJwk => jwk;
 
   /// Signs [message] in process, as [DPoPSigner] requires, returning the
-  /// 64 byte `r || s` form. Completes at once; `DPoPClient` is the
+  /// `r || s` form: 64 bytes for ES256, 96 for ES384. Completes at once; `DPoPClient` is the
   /// synchronous way to sign proofs with this key.
   @override
   Future<Uint8List> sign(Uint8List message) async =>
-      signEs256(privateKey, message);
+      signJws(privateKey, message);
 
   /// Whether [accessToken] is bound to this key, judged by the `cnf.jkt` claim
   /// of a JWT access token.
@@ -318,13 +316,41 @@ class DPoPKeyPair implements DPoPSigner {
     if (q == null) {
       throw StateError('EC public key has no point; it cannot be published.');
     }
+    final int width = algorithm.coordinateBytes;
     return Map<String, String>.unmodifiable(<String, String>{
       'kty': 'EC',
-      'crv': 'P-256',
-      'x': base64UrlUnpadded(i2osp(q.x!.toBigInteger()!, p256FieldBytes)),
-      'y': base64UrlUnpadded(i2osp(q.y!.toBigInteger()!, p256FieldBytes)),
+      'crv': algorithm.curve,
+      'x': base64UrlUnpadded(i2osp(q.x!.toBigInteger()!, width)),
+      'y': base64UrlUnpadded(i2osp(q.y!.toBigInteger()!, width)),
       'use': 'sig',
-      'alg': 'ES256',
+      'alg': algorithm.jwa,
     });
+  }
+
+  static DPoPAlgorithm _algorithmOfPair(
+    ECPrivateKey privateKey,
+    ECPublicKey publicKey,
+  ) {
+    final DPoPAlgorithm? priv = algorithmOf(privateKey.parameters);
+    if (priv == null) {
+      throw ArgumentError.value(
+        privateKey,
+        'privateKey',
+        'must be a P-256 or P-384 key; this package signs DPoP proofs with '
+            'ES256 and ES384 only',
+      );
+    }
+    final DPoPAlgorithm? pub = algorithmOf(publicKey.parameters);
+    if (pub != priv) {
+      throw ArgumentError.value(
+        publicKey,
+        'publicKey',
+        pub == null
+            ? 'must be a P-256 or P-384 key; this package signs DPoP proofs '
+                  'with ES256 and ES384 only'
+            : 'is on ${pub.curve} but the private key is on ${priv.curve}',
+      );
+    }
+    return priv;
   }
 }

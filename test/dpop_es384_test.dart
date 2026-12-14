@@ -97,8 +97,14 @@ void main() {
     test('publishes a P-384 JWK with 48 byte coordinates', () {
       expect(key.jwk['crv'], 'P-384');
       expect(key.jwk['alg'], 'ES384');
-      expect(base64Url.decode(base64Url.normalize(key.jwk['x']!)), hasLength(48));
-      expect(base64Url.decode(base64Url.normalize(key.jwk['y']!)), hasLength(48));
+      expect(
+        base64Url.decode(base64Url.normalize(key.jwk['x']!)),
+        hasLength(48),
+      );
+      expect(
+        base64Url.decode(base64Url.normalize(key.jwk['y']!)),
+        hasLength(48),
+      );
     });
 
     test('thumbprint is the RFC 7638 hash of the required members', () {
@@ -118,7 +124,9 @@ void main() {
       );
       expect(restored.thumbprint, key.thumbprint);
       expect(restored.algorithm, DPoPAlgorithm.es384);
-      final DPoPKeyPair golden = DPoPKeyPair.fromPrivateKeyPem(p384PrivateKeyPem);
+      final DPoPKeyPair golden = DPoPKeyPair.fromPrivateKeyPem(
+        p384PrivateKeyPem,
+      );
       expect(golden.privateKeyPem.trim(), p384PrivateKeyPem.trim());
       expect(
         DPoPKeyPair.fromPem(
@@ -132,13 +140,17 @@ void main() {
     test('JWK round trip keeps the key', () {
       final DPoPKeyPair restored = DPoPKeyPair.fromPrivateJwk(key.privateJwk);
       expect(restored.thumbprint, key.thumbprint);
-      expect(base64Url.decode(base64Url.normalize(key.privateJwk['d']!)), hasLength(48));
+      expect(
+        base64Url.decode(base64Url.normalize(key.privateJwk['d']!)),
+        hasLength(48),
+      );
     });
 
     test('rejects a mixed-curve pair', () {
       final DPoPKeyPair p256 = DPoPKeyPair.generate();
       expect(
-        () => DPoPKeyPair(privateKey: p256.privateKey, publicKey: key.publicKey),
+        () =>
+            DPoPKeyPair(privateKey: p256.privateKey, publicKey: key.publicKey),
         throwsArgumentError,
       );
     });
@@ -196,14 +208,18 @@ void main() {
       );
       final DPoPSignerClient client = DPoPSignerClient(_ShortSigner(key));
       expect(
-        client.createProof(url: Uri.parse('https://a.example/x'), method: 'GET'),
+        client.createProof(
+          url: Uri.parse('https://a.example/x'),
+          method: 'GET',
+        ),
         throwsStateError,
       );
     });
   });
 
   group('independent verification', () {
-    final bool hasOpenssl = Process.runSync('which', <String>['openssl']).exitCode == 0;
+    final bool hasOpenssl =
+        Process.runSync('which', <String>['openssl']).exitCode == 0;
 
     for (final DPoPAlgorithm algorithm in DPoPAlgorithm.values) {
       test('${algorithm.jwa} signature verifies under openssl', () async {
@@ -220,10 +236,17 @@ void main() {
         File('${dir.path}/pub.pem').writeAsStringSync(key.publicKeyPem);
         File('${dir.path}/msg').writeAsBytesSync(message);
         File('${dir.path}/sig').writeAsBytesSync(der);
-        final String digest = algorithm == DPoPAlgorithm.es256 ? 'sha256' : 'sha384';
+        final String digest = algorithm == DPoPAlgorithm.es256
+            ? 'sha256'
+            : 'sha384';
         final ProcessResult out = Process.runSync('openssl', <String>[
-          'dgst', '-$digest', '-verify', '${dir.path}/pub.pem',
-          '-signature', '${dir.path}/sig', '${dir.path}/msg',
+          'dgst',
+          '-$digest',
+          '-verify',
+          '${dir.path}/pub.pem',
+          '-signature',
+          '${dir.path}/sig',
+          '${dir.path}/msg',
         ]);
         expect(out.stdout.toString(), contains('Verified OK'));
       }, skip: hasOpenssl ? false : 'openssl not installed');
@@ -231,7 +254,8 @@ void main() {
   });
 }
 
-List<int> sha256Of(String text) => crypto.sha256.convert(utf8.encode(text)).bytes;
+List<int> sha256Of(String text) =>
+    crypto.sha256.convert(utf8.encode(text)).bytes;
 
 /// Signs correctly but returns the wrong width, as a P-256 keystore would.
 class _ShortSigner implements DPoPSigner {
@@ -240,8 +264,7 @@ class _ShortSigner implements DPoPSigner {
   @override
   Map<String, String> get publicJwk => _key.publicJwk;
   @override
-  Future<Uint8List> sign(Uint8List message) async =>
-      Uint8List(64);
+  Future<Uint8List> sign(Uint8List message) async => Uint8List(64);
 }
 
 Uint8List _derSignature(BigInt r, BigInt s) {

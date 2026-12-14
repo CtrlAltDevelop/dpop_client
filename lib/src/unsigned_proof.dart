@@ -4,11 +4,9 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
 
+import 'dpop_algorithm.dart';
 import 'dpop_proof.dart';
 import 'encoding.dart';
-
-/// Length of an ES256 signature in the JWS form, `r || s`, 32 bytes each.
-const int es256SignatureLength = 64;
 
 /// A DPoP proof up to, but not including, its signature.
 ///
@@ -23,6 +21,7 @@ class UnsignedProof {
   /// Throws an [ArgumentError] if [url] is not absolute.
   factory UnsignedProof({
     required Map<String, String> publicJwk,
+    DPoPAlgorithm algorithm = DPoPAlgorithm.es256,
     required Uri url,
     required String method,
     String? accessToken,
@@ -52,7 +51,7 @@ class UnsignedProof {
 
     final Map<String, Object> payload = <String, Object>{
       'htm': method.toUpperCase(),
-      'htu': _htu(url),
+      'htu': htuOf(url),
       'iat': seconds,
       'jti': id,
       if (hasToken)
@@ -63,7 +62,7 @@ class UnsignedProof {
     };
     final Map<String, Object> header = <String, Object>{
       'typ': 'dpop+jwt',
-      'alg': 'ES256',
+      'alg': algorithm.jwa,
       'jwk': publicJwk,
     };
 
@@ -72,6 +71,7 @@ class UnsignedProof {
           '${base64UrlUnpadded(utf8.encode(jsonEncode(header)))}.'
           '${base64UrlUnpadded(utf8.encode(jsonEncode(payload)))}',
       publicJwk: publicJwk,
+      algorithm: algorithm,
       jwtId: id,
       issuedAt: DateTime.fromMillisecondsSinceEpoch(
         seconds * 1000,
@@ -84,6 +84,7 @@ class UnsignedProof {
   UnsignedProof._({
     required this.signingInput,
     required this.publicJwk,
+    required this.algorithm,
     required this.jwtId,
     required this.issuedAt,
     required this.accessToken,
@@ -94,6 +95,9 @@ class UnsignedProof {
 
   /// The JWK published in the header.
   final Map<String, String> publicJwk;
+
+  /// The algorithm named in the header, which fixes the signature's width.
+  final DPoPAlgorithm algorithm;
 
   /// The `jti` claim.
   final String jwtId;
@@ -109,15 +113,16 @@ class UnsignedProof {
 
   /// Attaches [signature] and returns the finished proof.
   ///
-  /// Throws a [StateError] if [signature] is not the 64 byte `r || s` form: a
+  /// Throws a [StateError] if [signature] is not the `r || s` form of the
+  /// header's algorithm, 64 bytes for ES256 and 96 for ES384: a
   /// DER signature, the usual mistake with a platform keystore, would
   /// otherwise be sent and fail at the server as a bare `invalid_dpop_proof`.
   DPoPProof complete(Uint8List signature, {required String thumbprint}) {
-    if (signature.length != es256SignatureLength) {
+    if (signature.length != algorithm.signatureLength) {
       throw StateError(
-        'The signer returned ${signature.length} bytes; an ES256 JWS '
-        'signature is the raw $es256SignatureLength byte r || s form, not '
-        'DER.',
+        'The signer returned ${signature.length} bytes; an ${algorithm.jwa} '
+        'JWS signature is the raw ${algorithm.signatureLength} byte r || s '
+        'form, not DER.',
       );
     }
     return DPoPProof(
@@ -130,7 +135,7 @@ class UnsignedProof {
     );
   }
 
-  /// The `htu` claim for [url]: scheme, host, port and path only.
+  /// The `htu` claim for [url], also what a verifier compares it to: scheme, host, port and path only.
   ///
   /// RFC 9449 §4.2 defines `htu` as the target URI (RFC 9110 §7.1) "without
   /// query and fragment parts". Leaving a query string in is a common mistake
@@ -150,7 +155,7 @@ class UnsignedProof {
   /// * **An empty path becomes `/`.** RFC 9110 §7.1 has the client send `/`
   ///   when the path is empty, so `https://api.example.com` is reconstructed
   ///   server-side as `https://api.example.com/`.
-  static String _htu(Uri url) => Uri(
+  static String htuOf(Uri url) => Uri(
     scheme: url.scheme,
     host: url.host,
     port: url.hasPort && url.port != _defaultPorts[url.scheme]
