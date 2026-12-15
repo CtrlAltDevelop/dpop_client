@@ -1,6 +1,6 @@
 # dpop_client
 
-**▶ [Live demo](https://ctrlaltdevelop.github.io/dpop_client/)** — try it in the browser.
+**▶ [Live demo](https://ctrlaltdev.me/dpop_client/)** — try it in the browser.
 
 [![pub package](https://img.shields.io/pub/v/dpop_client.svg)](https://pub.dev/packages/dpop_client)
 [![pub points](https://img.shields.io/pub/points/dpop_client)](https://pub.dev/packages/dpop_client/score)
@@ -8,7 +8,7 @@
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/dpop_client/blob/main/LICENSE)
 [![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2.svg?logo=dart)](https://dart.dev)
 [![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/dpop_client.svg)](https://github.com/CtrlAltDevelop/dpop_client/commits)
-[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/dpop_client/)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/dpop_client/)
 
 DPoP proof JWTs for Dart, as specified by
 [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) — ES256, ES384 and ES512 key
@@ -482,7 +482,7 @@ for the curve and the PEMs, `dart_jsonwebtoken` for the ES256 signature, `crypto
 
 ## The demo
 
-[ctrlaltdevelop.github.io/dpop_client](https://ctrlaltdevelop.github.io/dpop_client/)
+[ctrlaltdev.me/dpop_client](https://ctrlaltdev.me/dpop_client/)
 is this package compiled to JavaScript: generate a key, describe a request,
 and read the proof's claims the way a server would. Nothing is mocked and
 nothing leaves the browser. Its source is [`example/web`](example/web), and
