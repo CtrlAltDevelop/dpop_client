@@ -1,3 +1,10 @@
+## 2.5.1
+
+### Fixed
+
+- Shorten the pubspec `description` to the 60-180 characters pub.dev asks for,
+  so the package gets the full file-conventions score.
+
 ## 2.5.0
 
 ### Added
