@@ -1,4 +1,4 @@
-// The demo at https://ctrlaltdevelop.github.io/dpop_client/, compiled with
+// The demo at https://ctrlaltdev.me/dpop_client/, compiled with
 // `dart compile js`. The package is pure Dart, so the browser runs the same
 // code a server or a Flutter app would.
 //
