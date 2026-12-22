@@ -85,6 +85,8 @@ class DPoPSignerRotator {
   /// Throws a [FormatException] for an unreadable record, and a [StateError]
   /// if the keystore no longer has the recorded key. Neither is replaced
   /// silently; call [clear] to start over.
+  /// Also throws a [StateError] if [onRotated] called [clear]; if it rotated
+  /// again, the newest signer is returned.
   Future<DPoPSigner> current() => _queue.run(() async {
     await _load();
     final DPoPSigner? signer = _signer;
@@ -209,6 +211,11 @@ class DPoPSignerRotator {
         await provider.delete(previousId);
       }
     }
-    return next;
+    // onRotated may have rotated again, destroying `next`, or cleared.
+    final DPoPSigner? live = _signer;
+    if (live == null) {
+      throw StateError('onRotated cleared the DPoP key it was called for.');
+    }
+    return live;
   }
 }

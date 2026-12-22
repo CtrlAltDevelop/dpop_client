@@ -300,6 +300,45 @@ void main() {
       await r.current().timeout(const Duration(seconds: 5));
     });
 
+    test('returns the live signer when onRotated rotates again', () async {
+      late final DPoPSignerRotator r;
+      bool again = true;
+      r = rotator(
+        onRotated: (DPoPSigner? previous, DPoPSigner next) async {
+          if (again) {
+            again = false;
+            await r.rotate();
+          }
+        },
+      );
+      final DPoPSigner signer = await r.current();
+      expect(signer.publicJwk, keystore.keys.values.single.publicJwk);
+    });
+
+    test('fails rather than return a signer onRotated cleared', () async {
+      late final DPoPSignerRotator r;
+      r = rotator(
+        onRotated: (DPoPSigner? previous, DPoPSigner next) => r.clear(),
+      );
+      await expectLater(r.current(), throwsStateError);
+      expect(keystore.keys, isEmpty);
+    });
+
+    test('concurrent calls from onRotated run one at a time', () async {
+      late final DPoPSignerRotator r;
+      bool again = true;
+      r = rotator(
+        onRotated: (DPoPSigner? previous, DPoPSigner next) async {
+          if (again) {
+            again = false;
+            await Future.wait(<Future<DPoPSigner>>[r.rotate(), r.rotate()]);
+          }
+        },
+      );
+      await r.current().timeout(const Duration(seconds: 5));
+      expect(keystore.keys, hasLength(1));
+    });
+
     test('a failed write leaves no orphaned key', () async {
       final DPoPSignerRotator r = DPoPSignerRotator(
         storage: _FailingStorage(),
