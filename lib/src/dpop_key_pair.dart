@@ -152,20 +152,17 @@ class DPoPKeyPair implements DPoPSigner {
     final ECPoint derived = (parameters.G * scalar)!;
     final String? x = _member(jwk, 'x');
     final String? y = _member(jwk, 'y');
-    if (x != null && y != null) {
-      final bool matches =
-          _os2ipBase64Url(x, 'x', algorithm.coordinateBytes) ==
-              derived.x!.toBigInteger() &&
-          _os2ipBase64Url(y, 'y', algorithm.coordinateBytes) ==
-              derived.y!.toBigInteger();
-      if (!matches) {
-        throw ArgumentError.value(
-          <String>['x', 'y'],
-          'jwk',
-          'coordinates do not belong to the private scalar "d". Proofs signed '
-              'with this pair would publish a key that cannot verify them.',
-        );
-      }
+    bool contradicts(String name, String? value, BigInt expected) =>
+        value != null &&
+        _os2ipBase64Url(value, name, algorithm.coordinateBytes) != expected;
+    if (contradicts('x', x, derived.x!.toBigInteger()!) ||
+        contradicts('y', y, derived.y!.toBigInteger()!)) {
+      throw ArgumentError.value(
+        <String>['x', 'y'],
+        'jwk',
+        'coordinates do not belong to the private scalar "d". Proofs signed '
+            'with this pair would publish a key that cannot verify them.',
+      );
     }
 
     return DPoPKeyPair(

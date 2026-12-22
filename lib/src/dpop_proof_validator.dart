@@ -241,13 +241,17 @@ void _checkClaims(
     problems.add(DPoPProofProblem.missingClaim);
   }
 
-  if (htm is String && htm != method) {
+  if (htm is String && htm != method.toUpperCase()) {
     problems.add(DPoPProofProblem.methodMismatch);
   }
   if (htu is String && htu != UnsignedProof.htuOf(url)) {
     problems.add(DPoPProofProblem.urlMismatch);
   }
-  if (iat is int) {
+  if (iat is int && iat > _maxEpochSeconds) {
+    problems.add(DPoPProofProblem.notYetValid);
+  } else if (iat is int && iat < -_maxEpochSeconds) {
+    problems.add(DPoPProofProblem.expired);
+  } else if (iat is int) {
     final Duration age = now.difference(
       DateTime.fromMillisecondsSinceEpoch(iat * 1000, isUtc: true),
     );
@@ -269,6 +273,9 @@ void _checkClaims(
     problems.add(DPoPProofProblem.nonceMismatch);
   }
 }
+
+/// The furthest from the epoch, in seconds, that a `DateTime` can hold.
+const int _maxEpochSeconds = 8640000000000;
 
 /// The `cnf.jkt` of a JWT [token], or `null` if it has none that is a string.
 String? _boundJkt(String? token) {

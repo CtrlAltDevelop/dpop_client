@@ -132,7 +132,7 @@ class DPoPNonceStore {
   /// proof each time it is called, so the retry carries the new nonce the
   /// client reads from this store. After the first response the store is
   /// updated from [headersOf]; the request is repeated only when that response
-  /// issued a new nonce **and** [statusOf] is `401` (a resource server's
+  /// issued a nonce other than the one held when the request was sent **and** [statusOf] is `401` (a resource server's
   /// challenge) or `400` (an authorization server's `use_dpop_nonce`). The
   /// retry happens once: whatever comes back the second time is returned, so a
   /// server that keeps issuing nonces cannot loop the client.
@@ -154,10 +154,19 @@ class DPoPNonceStore {
     required int Function(T response) statusOf,
     required Map<String, String> Function(T response) headersOf,
   }) async {
+    // Compared with what this request could have used, not with what the store
+    // holds by the time the answer arrives: a concurrent request may have
+    // stored the same new nonce first.
+    final String? sent = nonceFor(url);
     final T first = await send();
-    final bool fresh = update(url, headersOf(first));
+    final Map<String, String> headers = headersOf(first);
+    update(url, headers);
+    final String? issued = _nonceIn(headers);
     final int status = statusOf(first);
-    if (!fresh || (status != 401 && status != 400)) {
+    if (issued == null ||
+        issued.isEmpty ||
+        issued == sent ||
+        (status != 401 && status != 400)) {
       return first;
     }
     final T second = await send();
