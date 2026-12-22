@@ -130,9 +130,9 @@ class DPoPProofValidation {
 /// that issuer made and that has not expired.
 ///
 /// This is a **verification aid, not a hardened server library**: it has no
-/// shared replay store and no policy beyond the parameters. A server running
-/// more than one process has to implement [DPoPReplayStore] over shared
-/// storage.
+/// shared replay store and no policy beyond the parameters. [DPoPReplayStore]
+/// is synchronous, so a server running more than one process has to check the
+/// `jti` in `claims` against its shared storage itself.
 ///
 /// Never throws for bad input; every failure is a [DPoPProofProblem].
 DPoPProofValidation validateDPoPProof(
