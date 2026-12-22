@@ -1,3 +1,5 @@
+import 'encoding.dart';
+
 /// Remembers the most recent `DPoP-Nonce` each server issued.
 ///
 /// A server that wants a nonce answers `401` with `error="use_dpop_nonce"` and
@@ -7,32 +9,28 @@
 /// (RFC 9449 §8). Doing that by hand means remembering a nonce per server,
 /// reading the header off every response, and retrying exactly once.
 ///
-/// Hold one store for the lifetime of a session and hand it to the client:
+/// Hold one store for the lifetime of a session, hand it to the client and
+/// send through [sendWithRetry]:
 ///
 /// ```dart
 /// final nonces = DPoPNonceStore();
 /// final client = DPoPClient(keyPair, nonces: nonces);
 ///
-/// Future<Response> send(Request request) async {
-///   final proof = client.createProof(url: request.url, method: 'POST');
-///   final response = await _send(request, proof);
-///
-///   // Retry once, and only against a nonce we had not already tried.
-///   if (nonces.update(request.url, response.headers) &&
-///       response.statusCode == 401) {
-///     return send(request);
-///   }
-///   return response;
-/// }
+/// final response = await nonces.sendWithRetry<http.Response>(
+///   url: url,
+///   send: () {
+///     final proof = client.createProof(url: url, method: 'POST');
+///     return http.post(url, headers: proof.headers());
+///   },
+///   statusOf: (r) => r.statusCode,
+///   headersOf: (r) => r.headers,
+/// );
 /// ```
 ///
 /// Nonces are kept per **origin** — scheme, host and port — because that is
 /// the granularity RFC 9449 §8.2 gives them: an authorization server and a
 /// resource server run separate nonce spaces, and offering one server's nonce
 /// to another earns a fresh `401` at best.
-///
-/// [sendWithRetry] wraps that whole loop — send, read the nonce, retry once —
-/// so it does not have to be written at every call site.
 ///
 /// Servers rotate nonces, so a store can be told how long to trust one:
 /// `DPoPNonceStore(ttl: Duration(minutes: 5))` stops offering a nonce that
@@ -50,7 +48,7 @@ class DPoPNonceStore {
   /// nothing expires, which is the behaviour of earlier versions. At most
   /// [maxEntries] origins are held. [clock] is for tests.
   DPoPNonceStore({this.ttl, this.maxEntries = 256, DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now {
+      : _clock = clock ?? DateTime.now {
     if (maxEntries < 1) {
       throw ArgumentError.value(maxEntries, 'maxEntries', 'must be at least 1');
     }
@@ -78,7 +76,7 @@ class DPoPNonceStore {
   /// A client built with this store passes it to every proof on its own;
   /// reach for this only to inspect what is held.
   String? nonceFor(Uri url) {
-    final String origin = _originOf(url);
+    final String origin = originOf(url);
     final _Entry? entry = _byOrigin[origin];
     if (entry == null) {
       return null;
@@ -98,10 +96,9 @@ class DPoPNonceStore {
   /// origin.
   ///
   /// Returns `true` when the header carried a nonce this store had not seen
-  /// yet — which is exactly the condition for retrying a request that failed
-  /// with `use_dpop_nonce`, and the guard against retrying forever against a
-  /// server that keeps answering `401` with the same nonce. Returns `false`
-  /// when there was no header, or when it repeated the nonce already held.
+  /// yet, and `false` when there was no header or it repeated the nonce held.
+  /// Do not decide a retry on this alone: with concurrent requests only the
+  /// first sees `true`. [sendWithRetry] handles that.
   ///
   /// Header names are matched case-insensitively: `dart:io` and
   /// `package:http` both lower-case them, but a map assembled by hand or by a
@@ -111,7 +108,7 @@ class DPoPNonceStore {
     if (issued == null || issued.isEmpty) {
       return false;
     }
-    final String origin = _originOf(url);
+    final String origin = originOf(url);
     final _Entry? held = _byOrigin[origin];
     final bool isNew = held == null || _isExpired(held) || held.nonce != issued;
     // Even a repeat is stored again: the server vouching for the nonce once
@@ -132,7 +129,7 @@ class DPoPNonceStore {
   /// proof each time it is called, so the retry carries the new nonce the
   /// client reads from this store. After the first response the store is
   /// updated from [headersOf]; the request is repeated only when that response
-  /// issued a new nonce **and** [statusOf] is `401` (a resource server's
+  /// issued a nonce other than the one held when the request was sent **and** [statusOf] is `401` (a resource server's
   /// challenge) or `400` (an authorization server's `use_dpop_nonce`). The
   /// retry happens once: whatever comes back the second time is returned, so a
   /// server that keeps issuing nonces cannot loop the client.
@@ -154,10 +151,19 @@ class DPoPNonceStore {
     required int Function(T response) statusOf,
     required Map<String, String> Function(T response) headersOf,
   }) async {
+    // Compared with what this request could have used, not with what the store
+    // holds by the time the answer arrives: a concurrent request may have
+    // stored the same new nonce first.
+    final String? sent = nonceFor(url);
     final T first = await send();
-    final bool fresh = update(url, headersOf(first));
+    final Map<String, String> headers = headersOf(first);
+    update(url, headers);
+    final String? issued = _nonceIn(headers);
     final int status = statusOf(first);
-    if (!fresh || (status != 401 && status != 400)) {
+    if (issued == null ||
+        issued.isEmpty ||
+        issued == sent ||
+        (status != 401 && status != 400)) {
       return first;
     }
     final T second = await send();
@@ -175,7 +181,7 @@ class DPoPNonceStore {
   /// Worth doing when a server rejects a proof for a reason other than
   /// `use_dpop_nonce`, so the next request is not built on a nonce the server
   /// has stopped accepting.
-  void forget(Uri url) => _byOrigin.remove(_originOf(url));
+  void forget(Uri url) => _byOrigin.remove(originOf(url));
 
   /// Forgets every nonce. Call it on sign-out, alongside dropping the key.
   void clear() => _byOrigin.clear();
@@ -192,19 +198,6 @@ class DPoPNonceStore {
     }
     return null;
   }
-
-  /// `scheme://host:port`, the key a nonce is held under.
-  ///
-  /// The port is always written out, so a URL that states the default port
-  /// and one that leaves it implicit share an entry.
-  static String _originOf(Uri url) =>
-      '${url.scheme}://${url.host}:${url.hasPort ? url.port : _defaultPortOf(url.scheme)}';
-
-  static int _defaultPortOf(String scheme) => switch (scheme) {
-    'https' || 'wss' => 443,
-    'http' || 'ws' => 80,
-    _ => 0,
-  };
 }
 
 /// A nonce and when the server last vouched for it.

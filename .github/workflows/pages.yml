@@ -1,5 +1,5 @@
 # Publishes the demo in example/web to
-# https://ctrlaltdevelop.github.io/dpop_client/ when a pull request is merged
+# https://ctrlaltdev.me/dpop_client/ when a pull request is merged
 # into main. Repo Settings → Pages → Source must be "GitHub Actions".
 #
 # The job is not shared from CtrlAltDevelop/ci-workflows the way the Flutter

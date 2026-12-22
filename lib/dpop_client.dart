@@ -27,13 +27,19 @@
 library;
 
 export 'src/dpop_algorithm.dart';
+export 'src/dpop_challenge.dart';
 export 'src/dpop_client_base.dart';
+export 'src/dpop_issuer_keys.dart';
 export 'src/dpop_key_pair.dart';
 export 'src/dpop_key_rotator.dart';
 export 'src/dpop_key_storage.dart';
+export 'src/dpop_nonce_issuer.dart';
 export 'src/dpop_nonce_store.dart';
 export 'src/dpop_proof.dart';
 export 'src/dpop_proof_validator.dart';
+export 'src/dpop_replay_store.dart';
+export 'src/dpop_server_clock.dart';
 export 'src/dpop_signer.dart';
 export 'src/dpop_signer_client.dart';
+export 'src/dpop_signer_rotator.dart';
 export 'src/jwk_thumbprint.dart';

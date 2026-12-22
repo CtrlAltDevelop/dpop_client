@@ -94,6 +94,54 @@ ECDomainParameters _buildFastP256() {
   );
 }
 
+/// [standard] with a generator that multiplies in Jacobian coordinates, for
+/// P-384 and P-521: one modular inverse per `k * G` instead of one per step.
+///
+/// The curve's `a` must be -3, as it is on every NIST prime curve.
+ECDomainParameters jacobianDomain(ECDomainParameters standard) {
+  final fp.ECCurve curve = standard.curve as fp.ECCurve;
+  final fp.ECPoint g = standard.G as fp.ECPoint;
+  return ECDomainParametersImpl(
+    standard.domainName,
+    curve,
+    _JacobianGenerator(
+      curve,
+      g.x as fp.ECFieldElement?,
+      g.y as fp.ECFieldElement?,
+    ),
+    standard.n,
+    _domainH,
+    standard.seed,
+  );
+}
+
+class _JacobianGenerator extends fp.ECPoint {
+  _JacobianGenerator(super.curve, super.x, super.y);
+
+  @override
+  fp.ECPoint? operator *(BigInt? k) {
+    if (k == null || k.sign < 0) {
+      throw ArgumentError.value(k, 'k', 'must not be null or negative');
+    }
+    final fp.ECCurve field = curve as fp.ECCurve;
+    final BigInt p = field.q!;
+    final (BigInt x, BigInt y, BigInt z) = _multiplyJacobian(
+      _Affine.of(this),
+      k,
+      p,
+    );
+    if (z.sign == 0) {
+      return field.infinity;
+    }
+    final _Affine point = _toAffine(x, y, z, p);
+    return fp.ECPoint(
+      field,
+      field.fromBigInteger(point.x) as fp.ECFieldElement?,
+      field.fromBigInteger(point.y) as fp.ECFieldElement?,
+    );
+  }
+}
+
 /// The curve's generator, multiplying through [_multiplyG].
 ///
 /// Only `*` is overridden: every other operation is pointycastle's, so a
@@ -148,7 +196,7 @@ fp.ECPoint _multiplyG(BigInt k, fp.ECCurve curve) {
 
   for (int row = _combRows - 1; row >= 0; row--) {
     if (z.sign != 0) {
-      (x, y, z) = _double(x, y, z);
+      (x, y, z) = _double(x, y, z, _p);
     }
     final int index = _rowOf(bytes, row);
     if (index == 0) {
@@ -158,14 +206,14 @@ fp.ECPoint _multiplyG(BigInt k, fp.ECCurve curve) {
     if (z.sign == 0) {
       (x, y, z) = (addend.x, addend.y, BigInt.one);
     } else {
-      (x, y, z) = _addAffine(x, y, z, addend);
+      (x, y, z) = _addAffine(x, y, z, addend, _p);
     }
   }
 
   if (z.sign == 0) {
     return curve.infinity as fp.ECPoint;
   }
-  final _Affine point = _toAffine(x, y, z);
+  final _Affine point = _toAffine(x, y, z, _p);
   return fp.ECPoint(
     curve,
     curve.fromBigInteger(point.x) as fp.ECFieldElement?,
@@ -221,9 +269,9 @@ List<_Affine> _buildCombTable() {
     BigInt y = previous.y;
     BigInt z = BigInt.one;
     for (int i = 0; i < _combRows; i++) {
-      (x, y, z) = _double(x, y, z);
+      (x, y, z) = _double(x, y, z, _p);
     }
-    table[1 << block] = _toAffine(x, y, z);
+    table[1 << block] = _toAffine(x, y, z, _p);
   }
 
   for (int bits = 2; bits <= _combBlocks; bits++) {
@@ -242,6 +290,7 @@ List<_Affine> _buildCombTable() {
         rest.y,
         BigInt.one,
         table[lowestBit],
+        _p,
       );
       indices.add(e);
       xs.add(x);
@@ -294,10 +343,10 @@ List<BigInt> _invertAll(List<BigInt> values) {
 }
 
 /// A Jacobian point back in affine form: `x/z^2`, `y/z^3`, one inverse.
-_Affine _toAffine(BigInt x, BigInt y, BigInt z) {
-  final BigInt zInv = z.modInverse(_p);
-  final BigInt zInv2 = (zInv * zInv) % _p;
-  return _Affine((x * zInv2) % _p, (y * zInv2 % _p) * zInv % _p);
+_Affine _toAffine(BigInt x, BigInt y, BigInt z, BigInt p) {
+  final BigInt zInv = z.modInverse(p);
+  final BigInt zInv2 = (zInv * zInv) % p;
+  return _Affine((x * zInv2) % p, (y * zInv2 % p) * zInv % p);
 }
 
 final BigInt _byteMask = BigInt.from(0xff);
@@ -308,19 +357,19 @@ final BigInt _eight = BigInt.from(8);
 
 /// Doubles a Jacobian point, using the `a == -3` form P-256 allows
 /// (`dbl-2001-b`).
-(BigInt, BigInt, BigInt) _double(BigInt x, BigInt y, BigInt z) {
+(BigInt, BigInt, BigInt) _double(BigInt x, BigInt y, BigInt z, BigInt p) {
   if (y.sign == 0) {
     return (BigInt.zero, BigInt.one, BigInt.zero);
   }
-  final BigInt delta = (z * z) % _p;
-  final BigInt gamma = (y * y) % _p;
-  final BigInt beta = (x * gamma) % _p;
-  final BigInt alpha = (_three * ((x - delta) % _p) * ((x + delta) % _p)) % _p;
-  final BigInt x3 = (alpha * alpha - _eight * beta) % _p;
-  final BigInt z3 = (((y + z) * (y + z)) % _p - gamma - delta) % _p;
+  final BigInt delta = (z * z) % p;
+  final BigInt gamma = (y * y) % p;
+  final BigInt beta = (x * gamma) % p;
+  final BigInt alpha = (_three * ((x - delta) % p) * ((x + delta) % p)) % p;
+  final BigInt x3 = (alpha * alpha - _eight * beta) % p;
+  final BigInt z3 = (((y + z) * (y + z)) % p - gamma - delta) % p;
   final BigInt y3 =
-      (alpha * ((_four * beta - x3) % _p) - _eight * gamma * gamma) % _p;
-  return (x3 % _p, y3 % _p, z3 % _p);
+      (alpha * ((_four * beta - x3) % p) - _eight * gamma * gamma) % p;
+  return (x3 % p, y3 % p, z3 % p);
 }
 
 /// Adds an affine point to a Jacobian one, `z2 == 1` (`madd-2007-bl`).
@@ -329,29 +378,30 @@ final BigInt _eight = BigInt.from(8);
   BigInt y1,
   BigInt z1,
   _Affine q,
+  BigInt p,
 ) {
-  final BigInt z1z1 = (z1 * z1) % _p;
-  final BigInt u2 = (q.x * z1z1) % _p;
-  final BigInt s2 = (q.y * z1 * z1z1) % _p;
-  final BigInt h = (u2 - x1) % _p;
-  final BigInt r = (_two * (s2 - y1)) % _p;
+  final BigInt z1z1 = (z1 * z1) % p;
+  final BigInt u2 = (q.x * z1z1) % p;
+  final BigInt s2 = (q.y * z1 * z1z1) % p;
+  final BigInt h = (u2 - x1) % p;
+  final BigInt r = (_two * (s2 - y1)) % p;
 
   if (h.sign == 0) {
     // The accumulator already holds this very point, or its negation. A
     // random scalar never lands here, but a chosen one would.
     return r.sign == 0
-        ? _double(x1, y1, z1)
+        ? _double(x1, y1, z1, p)
         : (BigInt.zero, BigInt.one, BigInt.zero);
   }
 
-  final BigInt hh = (h * h) % _p;
-  final BigInt i = (_four * hh) % _p;
-  final BigInt j = (h * i) % _p;
-  final BigInt v = (x1 * i) % _p;
-  final BigInt x3 = (r * r - j - _two * v) % _p;
-  final BigInt y3 = (r * ((v - x3) % _p) - _two * y1 * j) % _p;
-  final BigInt z3 = (((z1 + h) * (z1 + h)) % _p - z1z1 - hh) % _p;
-  return (x3 % _p, y3 % _p, z3 % _p);
+  final BigInt hh = (h * h) % p;
+  final BigInt i = (_four * hh) % p;
+  final BigInt j = (h * i) % p;
+  final BigInt v = (x1 * i) % p;
+  final BigInt x3 = (r * r - j - _two * v) % p;
+  final BigInt y3 = (r * ((v - x3) % p) - _two * y1 * j) % p;
+  final BigInt z3 = (((z1 + h) * (z1 + h)) % p - z1z1 - hh) % p;
+  return (x3 % p, y3 % p, z3 % p);
 }
 
 /// `k * q` for an arbitrary point, by Jacobian double-and-add with mixed
@@ -367,11 +417,12 @@ ECPoint? multiplyPoint(ECPoint q, BigInt k) {
   final (BigInt x, BigInt y, BigInt z) = _multiplyJacobian(
     _Affine.of(q),
     scalar,
+    _p,
   );
   if (z.sign == 0) {
     return null;
   }
-  final _Affine point = _toAffine(x, y, z);
+  final _Affine point = _toAffine(x, y, z, _p);
   final fp.ECCurve curve = fastP256.curve as fp.ECCurve;
   return fp.ECPoint(
     curve,
@@ -380,19 +431,19 @@ ECPoint? multiplyPoint(ECPoint q, BigInt k) {
   );
 }
 
-(BigInt, BigInt, BigInt) _multiplyJacobian(_Affine q, BigInt k) {
+(BigInt, BigInt, BigInt) _multiplyJacobian(_Affine q, BigInt k, BigInt p) {
   BigInt x = BigInt.zero;
   BigInt y = BigInt.one;
   BigInt z = BigInt.zero;
   for (int bit = k.bitLength - 1; bit >= 0; bit--) {
     if (z.sign != 0) {
-      (x, y, z) = _double(x, y, z);
+      (x, y, z) = _double(x, y, z, p);
     }
     if ((k >> bit).isOdd) {
       if (z.sign == 0) {
         (x, y, z) = (q.x, q.y, BigInt.one);
       } else {
-        (x, y, z) = _addAffine(x, y, z, q);
+        (x, y, z) = _addAffine(x, y, z, q, p);
       }
     }
   }
@@ -437,20 +488,23 @@ bool verifyP256(ECPublicKey key, Uint8List message, BigInt r, BigInt s) {
   BigInt x;
   BigInt y;
   BigInt z;
-  (x, y, z) = _multiplyJacobian(publicPoint, u2);
+  (x, y, z) = _multiplyJacobian(publicPoint, u2, _p);
   if (u1.sign != 0) {
     final ECPoint fromG = (fastP256.G * u1)!;
     final _Affine g = _Affine.of(fromG);
     if (z.sign == 0) {
       (x, y, z) = (g.x, g.y, BigInt.one);
     } else {
-      (x, y, z) = _addAffine(x, y, z, g);
+      (x, y, z) = _addAffine(x, y, z, g, _p);
     }
   }
   if (z.sign == 0) {
     return false;
   }
-  return _toAffine(x, y, z).x % n == r;
+  // x / z^2 == r (mod n), tested without the division: the affine x is below
+  // p, so it can only be r or, when that still fits, r + n.
+  final BigInt zz = (z * z) % _p;
+  return (r * zz) % _p == x || (r + n < _p && ((r + n) * zz) % _p == x);
 }
 
 BigInt _scalarOf(List<int> bytes) {

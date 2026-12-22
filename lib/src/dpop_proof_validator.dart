@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:pointycastle/ecc/api.dart';
 
 import 'dpop_algorithm.dart';
+import 'dpop_nonce_issuer.dart';
+import 'dpop_replay_store.dart';
 import 'ec_keys.dart';
 import 'encoding.dart';
 import 'jwk_thumbprint.dart';
@@ -122,10 +124,15 @@ class DPoPProofValidation {
 /// `jti`: a proof that otherwise passes has its `jti` added to the set, so
 /// the same set can be handed to every call.
 ///
+/// Pass a [replayStore] to reject replays without the unbounded growth of
+/// [seenJtis]: a proof that otherwise passes is recorded until it would be
+/// [DPoPProofProblem.expired] anyway. Pass a [nonceIssuer] to require a nonce
+/// that issuer made and that has not expired.
+///
 /// This is a **verification aid, not a hardened server library**: it has no
-/// shared replay store, no nonce issuance and no policy beyond the parameters.
-/// Use it to test clients and to prototype; give a production server the
-/// store-backed replay detection and nonce rotation it needs.
+/// shared replay store and no policy beyond the parameters. [DPoPReplayStore]
+/// is synchronous, so a server running more than one process has to check the
+/// `jti` in `claims` against its shared storage itself.
 ///
 /// Never throws for bad input; every failure is a [DPoPProofProblem].
 DPoPProofValidation validateDPoPProof(
@@ -140,14 +147,15 @@ DPoPProofValidation validateDPoPProof(
   Set<String>? seenJtis,
   String? expectedJkt,
   bool requireTokenBinding = false,
+  DPoPReplayStore? replayStore,
+  DPoPNonceIssuer? nonceIssuer,
 }) {
+  final DateTime moment = now ?? DateTime.now();
   final List<String> segments = proof.split('.');
-  final Map<String, Object?>? header = segments.length == 3
-      ? _decodeObject(segments[0])
-      : null;
-  final Map<String, Object?>? claims = header == null
-      ? null
-      : _decodeObject(segments[1]);
+  final Map<String, Object?>? header =
+      segments.length == 3 ? _decodeObject(segments[0]) : null;
+  final Map<String, Object?>? claims =
+      header == null ? null : _decodeObject(segments[1]);
   if (header == null || claims == null) {
     return const DPoPProofValidation(
       problems: <DPoPProofProblem>[DPoPProofProblem.malformed],
@@ -165,9 +173,8 @@ DPoPProofValidation validateDPoPProof(
     problems.add(DPoPProofProblem.unsupportedAlgorithm);
   }
 
-  final ECPublicKey? key = algorithm == null
-      ? null
-      : _publicKeyOf(header['jwk'], algorithm);
+  final ECPublicKey? key =
+      algorithm == null ? null : _publicKeyOf(header['jwk'], algorithm);
   if (algorithm != null && key == null) {
     problems.add(DPoPProofProblem.badJwk);
   }
@@ -193,7 +200,7 @@ DPoPProofValidation validateDPoPProof(
     url: url,
     accessToken: accessToken,
     nonce: nonce,
-    now: now ?? DateTime.now(),
+    now: moment,
     maxAge: maxAge,
     clockSkew: clockSkew,
     seenJtis: seenJtis,
@@ -203,6 +210,27 @@ DPoPProofValidation validateDPoPProof(
   if ((expectedJkt != null && thumbprint != expectedJkt) ||
       (requireTokenBinding && (boundJkt == null || thumbprint != boundJkt))) {
     problems.add(DPoPProofProblem.keyMismatch);
+  }
+
+  if (nonceIssuer != null) {
+    final Object? claimed = claims['nonce'];
+    if (claimed is! String || !nonceIssuer.verify(claimed, now: moment)) {
+      problems.add(DPoPProofProblem.nonceMismatch);
+    }
+  }
+
+  // Last, so only a proof that is otherwise good uses up its `jti`.
+  if (problems.isEmpty &&
+      replayStore != null &&
+      !replayStore.add(
+        claims['jti']! as String,
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(
+          (claims['iat']! as int) * 1000,
+          isUtc: true,
+        ).add(maxAge),
+        now: moment,
+      )) {
+    problems.add(DPoPProofProblem.replayed);
   }
 
   if (problems.isEmpty) {
@@ -241,13 +269,17 @@ void _checkClaims(
     problems.add(DPoPProofProblem.missingClaim);
   }
 
-  if (htm is String && htm != method) {
+  if (htm is String && htm != method.toUpperCase()) {
     problems.add(DPoPProofProblem.methodMismatch);
   }
   if (htu is String && htu != UnsignedProof.htuOf(url)) {
     problems.add(DPoPProofProblem.urlMismatch);
   }
-  if (iat is int) {
+  if (iat is int && iat > _maxEpochSeconds) {
+    problems.add(DPoPProofProblem.notYetValid);
+  } else if (iat is int && iat < -_maxEpochSeconds) {
+    problems.add(DPoPProofProblem.expired);
+  } else if (iat is int) {
     final Duration age = now.difference(
       DateTime.fromMillisecondsSinceEpoch(iat * 1000, isUtc: true),
     );
@@ -270,12 +302,14 @@ void _checkClaims(
   }
 }
 
+/// The furthest from the epoch, in seconds, that a `DateTime` can hold.
+const int _maxEpochSeconds = 8640000000000;
+
 /// The `cnf.jkt` of a JWT [token], or `null` if it has none that is a string.
 String? _boundJkt(String? token) {
   final List<String> parts = token?.split('.') ?? const <String>[];
-  final Map<String, Object?>? payload = parts.length == 3
-      ? _decodeObject(parts[1])
-      : null;
+  final Map<String, Object?>? payload =
+      parts.length == 3 ? _decodeObject(parts[1]) : null;
   final Object? cnf = payload?['cnf'];
   final Object? jkt = cnf is Map<Object?, Object?> ? cnf['jkt'] : null;
   return jkt is String ? jkt : null;

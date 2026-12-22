@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dpop_algorithm.dart';
 import 'dpop_key_pair.dart';
 import 'dpop_key_storage.dart';
+import 'serial_queue.dart';
 
 /// Called after a [DPoPKeyRotator] has generated and stored a key.
 ///
@@ -10,8 +11,8 @@ import 'dpop_key_storage.dart';
 /// An access token is bound to the old key's thumbprint, so this is the place
 /// to refresh or re-issue tokens for [next] — the new key is already stored
 /// when this runs.
-typedef DPoPRotationCallback =
-    Future<void> Function(DPoPKeyPair? previous, DPoPKeyPair next);
+typedef DPoPRotationCallback = Future<void> Function(
+    DPoPKeyPair? previous, DPoPKeyPair next);
 
 /// Keeps one DPoP key in a [DPoPKeyStorage] and replaces it on a schedule.
 ///
@@ -36,7 +37,7 @@ typedef DPoPRotationCallback =
 /// `keyPair.isBoundTo(token)` before using a token you kept across a rotation.
 ///
 /// Calls are serialised, so two requests racing on first use share one key
-/// rather than generating two.
+/// rather than generating two. [onRotated] may call back into the rotator.
 class DPoPKeyRotator {
   /// Creates a rotator over [storage].
   ///
@@ -73,7 +74,7 @@ class DPoPKeyRotator {
   DPoPKeyPair? _key;
   DateTime? _createdAt;
   String? _previousThumbprint;
-  Future<void> _queue = Future<void>.value();
+  final SerialQueue _queue = SerialQueue();
 
   /// When the current key was generated, known once [current] or [rotate] has
   /// completed.
@@ -89,40 +90,34 @@ class DPoPKeyRotator {
   /// Throws a [FormatException] if the stored record cannot be read. The
   /// record is left alone: replacing a key silently would orphan every token
   /// bound to it, so call [clear] if you decide that is what you want.
-  Future<DPoPKeyPair> current() => _serialised(() async {
-    await _load();
-    final DPoPKeyPair? key = _key;
-    final DateTime? created = _createdAt;
-    if (key != null &&
-        created != null &&
-        _clock().difference(created) <= maxAge) {
-      return key;
-    }
-    return _generate();
-  });
+  /// Throws a [StateError] if [onRotated] called [clear]; if it rotated
+  /// again, the newest key is returned.
+  Future<DPoPKeyPair> current() => _queue.run(() async {
+        await _load();
+        final DPoPKeyPair? key = _key;
+        final DateTime? created = _createdAt;
+        if (key != null &&
+            created != null &&
+            _clock().difference(created) <= maxAge) {
+          return key;
+        }
+        return _generate();
+      });
 
   /// Replaces the key now, whatever its age.
-  Future<DPoPKeyPair> rotate() => _serialised(() async {
-    await _load();
-    return _generate();
-  });
+  Future<DPoPKeyPair> rotate() => _queue.run(() async {
+        await _load();
+        return _generate();
+      });
 
   /// Deletes the stored key and forgets the one in memory. The next
   /// [current] generates a fresh one.
-  Future<void> clear() => _serialised(() async {
-    await storage.delete();
-    _key = null;
-    _createdAt = null;
-    _previousThumbprint = null;
-  });
-
-  Future<T> _serialised<T>(Future<T> Function() action) {
-    final Future<T> result = _queue.then((_) => action());
-    // The queue must survive a failed action, or one bad read would wedge
-    // every later call.
-    _queue = result.then<void>((_) {}, onError: (Object _) {});
-    return result;
-  }
+  Future<void> clear() => _queue.run(() async {
+        await storage.delete();
+        _key = null;
+        _createdAt = null;
+        _previousThumbprint = null;
+      });
 
   Future<void> _load() async {
     if (_key != null) {
@@ -172,7 +167,15 @@ class DPoPKeyRotator {
     _key = next;
     _createdAt = created;
     _previousThumbprint = previousThumbprint;
-    await onRotated?.call(previous, next);
-    return next;
+    final DPoPRotationCallback? callback = onRotated;
+    if (callback != null) {
+      await _queue.reentrant(() => callback(previous, next));
+    }
+    // onRotated may have rotated again, replacing `next`, or cleared.
+    final DPoPKeyPair? live = _key;
+    if (live == null) {
+      throw StateError('onRotated cleared the DPoP key it was called for.');
+    }
+    return live;
   }
 }

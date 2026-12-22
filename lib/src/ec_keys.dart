@@ -40,14 +40,15 @@ const String _secp521r1Oid = '1.3.132.0.35';
 
 /// The named-curve OID of [algorithm]'s curve.
 String _oidOf(DPoPAlgorithm algorithm) => switch (algorithm) {
-  DPoPAlgorithm.es256 => _prime256v1Oid,
-  DPoPAlgorithm.es384 => _secp384r1Oid,
-  DPoPAlgorithm.es512 => _secp521r1Oid,
-};
+      DPoPAlgorithm.es256 => _prime256v1Oid,
+      DPoPAlgorithm.es384 => _secp384r1Oid,
+      DPoPAlgorithm.es512 => _secp521r1Oid,
+    };
 
 const String _beginEcPrivateKey = '-----BEGIN EC PRIVATE KEY-----';
 const String _endEcPrivateKey = '-----END EC PRIVATE KEY-----';
 const String _beginPrivateKey = '-----BEGIN PRIVATE KEY-----';
+const String _endPrivateKey = '-----END PRIVATE KEY-----';
 const String _beginPublicKey = '-----BEGIN PUBLIC KEY-----';
 const String _endPublicKey = '-----END PUBLIC KEY-----';
 
@@ -64,16 +65,17 @@ const int _tagPublicKey = 0xA1;
 /// Jacobian coordinates — see `fast_p256.dart`.
 ECDomainParameters p256() => fastP256;
 
-final ECDomainParameters _p384 = ECCurve_secp384r1();
-final ECDomainParameters _p521 = ECCurve_secp521r1();
+final ECDomainParameters _p384 = jacobianDomain(ECCurve_secp384r1());
+final ECDomainParameters _p521 = jacobianDomain(ECCurve_secp521r1());
 
 /// The domain parameters of [algorithm]'s curve. P-256 multiplies through the
-/// fast generator; P-384 and P-521 are pointycastle's own.
+/// comb; P-384 and P-521 through a
+/// Jacobian double-and-add. All three are otherwise pointycastle's curves.
 ECDomainParameters domainFor(DPoPAlgorithm algorithm) => switch (algorithm) {
-  DPoPAlgorithm.es256 => p256(),
-  DPoPAlgorithm.es384 => _p384,
-  DPoPAlgorithm.es512 => _p521,
-};
+      DPoPAlgorithm.es256 => p256(),
+      DPoPAlgorithm.es384 => _p384,
+      DPoPAlgorithm.es512 => _p521,
+    };
 
 /// The algorithm whose curve [parameters] describe, or `null` for any other.
 ///
@@ -144,7 +146,24 @@ SecureRandom _seededRandom() {
 ///   publicKey  [1] BIT STRING OPTIONAL
 /// }
 /// ```
-String encodeEcPrivateKeyToPem(ECPrivateKey key) {
+String encodeEcPrivateKeyToPem(ECPrivateKey key) => _wrapPem(
+      _beginEcPrivateKey,
+      _endEcPrivateKey,
+      _sec1Of(key).$2.encodedBytes,
+    );
+
+/// Encodes [key] as a PKCS#8 `PRIVATE KEY` PEM (RFC 5958), the SEC 1
+/// structure inside an OCTET STRING.
+String encodeEcPrivateKeyToPkcs8Pem(ECPrivateKey key) {
+  final (DPoPAlgorithm curve, ASN1Sequence sec1) = _sec1Of(key);
+  final ASN1Sequence outer = ASN1Sequence()
+    ..add(ASN1Integer(BigInt.zero))
+    ..add(_algorithmIdentifier(curve))
+    ..add(ASN1OctetString(sec1.encodedBytes));
+  return _wrapPem(_beginPrivateKey, _endPrivateKey, outer.encodedBytes);
+}
+
+(DPoPAlgorithm, ASN1Sequence) _sec1Of(ECPrivateKey key) {
   final ECDomainParameters? parameters = key.parameters;
   final BigInt? d = key.d;
   final DPoPAlgorithm? algorithm = algorithmOf(parameters);
@@ -171,8 +190,12 @@ String encodeEcPrivateKeyToPem(ECPrivateKey key) {
     ..add(namedCurve)
     ..add(publicKey);
 
-  return _wrapPem(_beginEcPrivateKey, _endEcPrivateKey, outer.encodedBytes);
+  return (algorithm, outer);
 }
+
+ASN1Sequence _algorithmIdentifier(DPoPAlgorithm curve) => ASN1Sequence()
+  ..add(ASN1ObjectIdentifier.fromComponentString(_ecPublicKeyOid))
+  ..add(ASN1ObjectIdentifier.fromComponentString(_oidOf(curve)));
 
 /// Encodes [key] as an SPKI `PUBLIC KEY` PEM, per
 /// [RFC 5480](https://www.rfc-editor.org/rfc/rfc5480).
@@ -185,12 +208,8 @@ String encodeEcPublicKeyToPem(ECPublicKey key) {
       'EC key is not on P-256, P-384 or P-521',
     );
   }
-  final ASN1Sequence algorithm = ASN1Sequence()
-    ..add(ASN1ObjectIdentifier.fromComponentString(_ecPublicKeyOid))
-    ..add(ASN1ObjectIdentifier.fromComponentString(_oidOf(curve)));
-
   final ASN1Sequence outer = ASN1Sequence()
-    ..add(algorithm)
+    ..add(_algorithmIdentifier(curve))
     ..add(ASN1BitString(_encodePoint(key.Q)));
 
   return _wrapPem(_beginPublicKey, _endPublicKey, outer.encodedBytes);

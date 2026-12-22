@@ -44,7 +44,7 @@ class DPoPKeyPair implements DPoPSigner {
   /// halves are on different ones, which would otherwise be published under
   /// the wrong `crv` and fail at the server as a bad signature.
   DPoPKeyPair({required this.privateKey, required this.publicKey})
-    : algorithm = _algorithmOfPair(privateKey, publicKey);
+      : algorithm = _algorithmOfPair(privateKey, publicKey);
 
   /// Generates a fresh key pair from the platform's secure entropy: P-256 by
   /// default, P-384 with `algorithm: DPoPAlgorithm.es384`.
@@ -152,20 +152,17 @@ class DPoPKeyPair implements DPoPSigner {
     final ECPoint derived = (parameters.G * scalar)!;
     final String? x = _member(jwk, 'x');
     final String? y = _member(jwk, 'y');
-    if (x != null && y != null) {
-      final bool matches =
-          _os2ipBase64Url(x, 'x', algorithm.coordinateBytes) ==
-              derived.x!.toBigInteger() &&
-          _os2ipBase64Url(y, 'y', algorithm.coordinateBytes) ==
-              derived.y!.toBigInteger();
-      if (!matches) {
-        throw ArgumentError.value(
-          <String>['x', 'y'],
-          'jwk',
-          'coordinates do not belong to the private scalar "d". Proofs signed '
-              'with this pair would publish a key that cannot verify them.',
-        );
-      }
+    bool contradicts(String name, String? value, BigInt expected) =>
+        value != null &&
+        _os2ipBase64Url(value, name, algorithm.coordinateBytes) != expected;
+    if (contradicts('x', x, derived.x!.toBigInteger()!) ||
+        contradicts('y', y, derived.y!.toBigInteger()!)) {
+      throw ArgumentError.value(
+        <String>['x', 'y'],
+        'jwk',
+        'coordinates do not belong to the private scalar "d". Proofs signed '
+            'with this pair would publish a key that cannot verify them.',
+      );
     }
 
     return DPoPKeyPair(
@@ -225,6 +222,12 @@ class DPoPKeyPair implements DPoPSigner {
 
   /// The private key in SEC 1 PEM form, for persisting to secure storage.
   late final String privateKeyPem = encodeEcPrivateKeyToPem(privateKey);
+
+  /// The private key in PKCS#8 `PRIVATE KEY` PEM form, which Java, Go and
+  /// WebCrypto tooling expects. As secret as [privateKeyPem].
+  late final String privateKeyPkcs8Pem = encodeEcPrivateKeyToPkcs8Pem(
+    privateKey,
+  );
 
   /// The public key in SPKI PEM form.
   late final String publicKeyPem = encodeEcPublicKeyToPem(publicKey);
@@ -347,7 +350,7 @@ class DPoPKeyPair implements DPoPSigner {
         'publicKey',
         pub == null
             ? 'must be a P-256, P-384 or P-521 key; this package signs DPoP proofs '
-                  'with ES256, ES384 and ES512 only'
+                'with ES256, ES384 and ES512 only'
             : 'is on ${pub.curve} but the private key is on ${priv.curve}',
       );
     }

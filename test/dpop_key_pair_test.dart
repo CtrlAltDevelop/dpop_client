@@ -20,14 +20,14 @@ void main() {
     late AsymmetricKeyPair<ECPublicKey, ECPrivateKey> p384;
     setUpAll(() {
       final random = FortunaRandom()..seed(KeyParameter(Uint8List(32)));
-      p384 =
-          (ECKeyGenerator()..init(
-                ParametersWithRandom(
-                  ECKeyGeneratorParameters(ECCurve_secp384r1()),
-                  random,
-                ),
-              ))
-              .generateKeyPair();
+      p384 = (ECKeyGenerator()
+            ..init(
+              ParametersWithRandom(
+                ECKeyGeneratorParameters(ECCurve_secp384r1()),
+                random,
+              ),
+            ))
+          .generateKeyPair();
     });
 
     test('accepts a P-256 pair', () {
@@ -158,8 +158,7 @@ void main() {
 
       // Recomputed independently: the required members only, ordered
       // lexicographically, no whitespace.
-      final canonical =
-          '{"crv":"${jwk['crv']}","kty":"${jwk['kty']}",'
+      final canonical = '{"crv":"${jwk['crv']}","kty":"${jwk['kty']}",'
           '"x":"${jwk['x']}","y":"${jwk['y']}"}';
       final expected = base64Url
           .encode(sha256.convert(utf8.encode(canonical)).bytes)

@@ -14,22 +14,20 @@ import 'package:test/test.dart';
 import 'golden_key.dart';
 
 Uint8List hex(String value) => Uint8List.fromList(<int>[
-  for (int i = 0; i < value.length; i += 2)
-    int.parse(value.substring(i, i + 2), radix: 16),
-]);
+      for (int i = 0; i < value.length; i += 2)
+        int.parse(value.substring(i, i + 2), radix: 16),
+    ]);
 
 String toHex(List<int> bytes) =>
     bytes.map((int b) => b.toRadixString(16).padLeft(2, '0')).join();
 
 String b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 
-Map<String, dynamic> segment(String jwt, int index) =>
-    jsonDecode(
-          utf8.decode(
-            base64Url.decode(base64Url.normalize(jwt.split('.')[index])),
-          ),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> segment(String jwt, int index) => jsonDecode(
+      utf8.decode(
+        base64Url.decode(base64Url.normalize(jwt.split('.')[index])),
+      ),
+    ) as Map<String, dynamic>;
 
 final Uri target = Uri.parse('https://api.example.com/orders');
 

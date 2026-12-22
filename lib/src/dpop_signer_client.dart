@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dpop_algorithm.dart';
 import 'dpop_nonce_store.dart';
 import 'dpop_proof.dart';
+import 'dpop_server_clock.dart';
 import 'dpop_signer.dart';
 import 'jwk_thumbprint.dart';
 import 'unsigned_proof.dart';
@@ -31,7 +32,7 @@ class DPoPSignerClient {
   ///
   /// Pass [nonces] to have every proof carry the most recent nonce the target
   /// server issued, exactly as `DPoPClient` does.
-  const DPoPSignerClient(this.signer, {this.nonces});
+  const DPoPSignerClient(this.signer, {this.nonces, this.serverClock});
 
   /// The signer every proof is signed with, and whose public JWK travels in
   /// each proof's JWT header.
@@ -41,12 +42,36 @@ class DPoPSignerClient {
   /// or `null` if this client was built without one.
   final DPoPNonceStore? nonces;
 
+  /// Dates each proof by the target server's clock when the call site passes
+  /// no `issuedAt`, or `null` to use this device's.
+  final DPoPServerClock? serverClock;
+
   /// The signing key's RFC 7638 thumbprint — the `jkt` an authorization
-  /// server binds an access token to. Computed from `signer.publicJwk` on
-  /// each call.
+  /// server binds an access token to. Read from `signer.publicJwk` on each
+  /// call, and hashed again only when that JWK changes.
   ///
   /// Throws an [ArgumentError] if the signer's JWK is not a public P-256 key.
-  String get thumbprint => dpopThumbprint(signer.publicJwk);
+  String get thumbprint => _thumbprintOf(signer.publicJwk);
+
+  /// Held per signer, outside the instance so the constructor stays `const`.
+  static final Expando<(Map<String, String>, String)> _thumbprints =
+      Expando<(Map<String, String>, String)>();
+
+  /// The thumbprint of [jwk], hashed again only when the signer's JWK has
+  /// changed since the last call.
+  String _thumbprintOf(Map<String, String> jwk) {
+    final (Map<String, String>, String)? cached = _thumbprints[signer];
+    if (cached != null &&
+        cached.$1.length == jwk.length &&
+        jwk.entries.every(
+          (MapEntry<String, String> e) => cached.$1[e.key] == e.value,
+        )) {
+      return cached.$2;
+    }
+    final String thumbprint = dpopThumbprint(jwk);
+    _thumbprints[signer] = (Map<String, String>.of(jwk), thumbprint);
+    return thumbprint;
+  }
 
   /// Signs a proof for one request.
   ///
@@ -75,8 +100,8 @@ class DPoPSignerClient {
     final Map<String, String> publicJwk = Map<String, String>.unmodifiable(
       signer.publicJwk,
     );
-    final String thumbprint = dpopThumbprint(publicJwk);
-    // The thumbprint call has already refused any curve but these two.
+    final String thumbprint = _thumbprintOf(publicJwk);
+    // The thumbprint call has already refused any unsupported curve.
     final DPoPAlgorithm algorithm = DPoPAlgorithm.fromCurve(publicJwk['crv'])!;
 
     final UnsignedProof unsigned = UnsignedProof(
@@ -86,7 +111,7 @@ class DPoPSignerClient {
       method: method,
       accessToken: accessToken,
       nonce: nonce ?? nonces?.nonceFor(url),
-      issuedAt: issuedAt,
+      issuedAt: issuedAt ?? serverClock?.now(url),
       jwtId: jwtId,
     );
     final Uint8List signature = await signer.sign(unsigned.signingBytes);

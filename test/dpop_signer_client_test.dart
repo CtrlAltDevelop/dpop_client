@@ -10,13 +10,11 @@ import 'package:test/test.dart';
 
 import 'golden_key.dart';
 
-Map<String, dynamic> _segment(String token, int index) =>
-    jsonDecode(
-          utf8.decode(
-            base64Url.decode(base64Url.normalize(token.split('.')[index])),
-          ),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> _segment(String token, int index) => jsonDecode(
+      utf8.decode(
+        base64Url.decode(base64Url.normalize(token.split('.')[index])),
+      ),
+    ) as Map<String, dynamic>;
 
 Map<String, dynamic> headerOf(String token) => _segment(token, 0);
 Map<String, dynamic> payloadOf(String token) => _segment(token, 1);
@@ -36,12 +34,12 @@ Uint8List _fixed32(BigInt value) {
 /// verified proof is evidence for the package and not just for itself.
 class FakeSigner implements DPoPSigner {
   FakeSigner(this._pair)
-    : publicJwk = <String, String>{
-        'kty': _pair.jwk['kty']!,
-        'crv': _pair.jwk['crv']!,
-        'x': _pair.jwk['x']!,
-        'y': _pair.jwk['y']!,
-      };
+      : publicJwk = <String, String>{
+          'kty': _pair.jwk['kty']!,
+          'crv': _pair.jwk['crv']!,
+          'x': _pair.jwk['x']!,
+          'y': _pair.jwk['y']!,
+        };
 
   final DPoPKeyPair _pair;
 
@@ -228,11 +226,9 @@ void main() {
   });
 
   group('ws and wss', () {
-    Future<String> htuOf(DPoPSignerClient c, String raw) async =>
-        payloadOf(
-              (await c.createProof(url: Uri.parse(raw), method: 'GET')).token,
-            )['htu']
-            as String;
+    Future<String> htuOf(DPoPSignerClient c, String raw) async => payloadOf(
+          (await c.createProof(url: Uri.parse(raw), method: 'GET')).token,
+        )['htu'] as String;
 
     test('wss:443 drops the port and the query', () async {
       expect(

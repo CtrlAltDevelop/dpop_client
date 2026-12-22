@@ -28,9 +28,9 @@ Uint8List signJws(ECPrivateKey key, Uint8List message) {
     case DPoPAlgorithm.es256:
       return signEs256(key, message);
     case DPoPAlgorithm.es384:
-      return _signDeterministic(key, message, SHA384Digest(), 48);
+      return _signDeterministic(key, message, SHA384Digest(), algorithm!);
     case DPoPAlgorithm.es512:
-      return _signDeterministic(key, message, SHA512Digest(), 66);
+      return _signDeterministic(key, message, SHA512Digest(), algorithm!);
     case null:
       throw ArgumentError.value(key, 'key', 'is not a P-256 or P-384 key');
   }
@@ -40,12 +40,19 @@ Uint8List _signDeterministic(
   ECPrivateKey key,
   Uint8List message,
   Digest digest,
-  int width,
+  DPoPAlgorithm algorithm,
 ) {
-  final ECDSASigner signer = ECDSASigner(
-    digest,
-    HMac(digest, _sha2LargeBlockBytes),
-  )..init(true, PrivateKeyParameter<ECPrivateKey>(key));
+  final int width = algorithm.coordinateBytes;
+  final ECDSASigner signer =
+      ECDSASigner(digest, HMac(digest, _sha2LargeBlockBytes))
+        ..init(
+          true,
+          // Re-wrapped, as in signEs256: a key handed in from outside carries
+          // pointycastle's affine generator.
+          PrivateKeyParameter<ECPrivateKey>(
+            ECPrivateKey(key.d, domainFor(algorithm)),
+          ),
+        );
   final ECSignature signature =
       signer.generateSignature(message) as ECSignature;
   return Uint8List.fromList(<int>[

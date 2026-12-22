@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dpop_key_pair.dart';
 import 'dpop_nonce_store.dart';
 import 'dpop_proof.dart';
+import 'dpop_server_clock.dart';
 import 'jws_signature.dart';
 import 'unsigned_proof.dart';
 
@@ -29,7 +30,7 @@ class DPoPClient {
   /// Pass [nonces] to have every proof carry the most recent nonce the target
   /// server issued, so no call site has to remember one. Feed that store from
   /// your responses with `DPoPNonceStore.update`.
-  const DPoPClient(this.keyPair, {this.nonces});
+  const DPoPClient(this.keyPair, {this.nonces, this.serverClock});
 
   /// The key pair every proof is signed with, and whose public half travels
   /// in each proof's JWT header.
@@ -38,6 +39,10 @@ class DPoPClient {
   /// Where the nonce of a proof comes from when the call site passes none,
   /// or `null` if this client was built without one.
   final DPoPNonceStore? nonces;
+
+  /// Dates each proof by the target server's clock when the call site passes
+  /// no `issuedAt`, or `null` to use this device's.
+  final DPoPServerClock? serverClock;
 
   /// The signing key's RFC 7638 thumbprint — the `jkt` an authorization
   /// server binds an access token to. Shorthand for `keyPair.thumbprint`.
@@ -86,7 +91,7 @@ class DPoPClient {
       method: method,
       accessToken: accessToken,
       nonce: nonce ?? nonces?.nonceFor(url),
-      issuedAt: issuedAt,
+      issuedAt: issuedAt ?? serverClock?.now(url),
       jwtId: jwtId,
     );
     final Uint8List signature = signJws(

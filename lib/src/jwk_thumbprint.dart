@@ -57,3 +57,26 @@ String dpopThumbprint(Map<String, String> publicJwk) {
   });
   return base64UrlUnpadded(sha256.convert(utf8.encode(canonical)).bytes);
 }
+
+/// [authorizationUrl] with the `dpop_jkt` parameter of RFC 9449 §10, which
+/// binds the authorization code to the key with [thumbprint].
+///
+/// Other query parameters are kept, and an existing `dpop_jkt` is replaced.
+/// Throws an [ArgumentError] if [thumbprint] is not a SHA-256 thumbprint.
+Uri dpopAuthorizationUrl(Uri authorizationUrl, String thumbprint) {
+  if (!_sha256Thumbprint.hasMatch(thumbprint)) {
+    throw ArgumentError.value(
+      thumbprint,
+      'thumbprint',
+      'must be a base64url SHA-256 JWK thumbprint',
+    );
+  }
+  return authorizationUrl.replace(
+    queryParameters: <String, dynamic>{
+      ...authorizationUrl.queryParametersAll,
+      'dpop_jkt': thumbprint,
+    },
+  );
+}
+
+final RegExp _sha256Thumbprint = RegExp(r'^[A-Za-z0-9_-]{43}$');

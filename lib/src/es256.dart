@@ -21,7 +21,6 @@ import 'fast_p256.dart';
 /// re-parse it on every request, which costs more than the signature itself.
 ///
 /// Internal to the package: not exported from `dpop_client.dart`.
-Uint8List signEs256(ECPrivateKey key, Uint8List message) => jwt
-    .JWTAlgorithm
-    .ES256
-    .sign(jwt.ECPrivateKey.raw(ECPrivateKey(key.d, fastP256)), message);
+Uint8List signEs256(ECPrivateKey key, Uint8List message) =>
+    jwt.JWTAlgorithm.ES256
+        .sign(jwt.ECPrivateKey.raw(ECPrivateKey(key.d, fastP256)), message);

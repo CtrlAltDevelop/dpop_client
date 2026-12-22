@@ -19,8 +19,8 @@ void main() {
   final DPoPKeyPair other = DPoPKeyPair.generate();
 
   String proofFor(String? token) => DPoPClient(
-    key,
-  ).createProof(url: url, method: 'GET', accessToken: token).token;
+        key,
+      ).createProof(url: url, method: 'GET', accessToken: token).token;
 
   group('expectedJkt', () {
     test('accepts a proof signed by the key with that thumbprint', () {

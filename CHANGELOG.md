@@ -1,3 +1,37 @@
+## 2.6.0
+
+### Added
+
+- `DPoPChallenge.parse` and `DPoPErrorCode` for `WWW-Authenticate` challenges.
+- `DPoPServerClock`, and `serverClock:` on `DPoPClient` and `DPoPSignerClient`,
+  to date proofs by the server's `Date` header.
+- `dpopAuthorizationUrl` for the `dpop_jkt` authorization request parameter.
+- `DPoPAlgorithm.fromServerMetadata`.
+- `DPoPReplayStore`, `InMemoryDPoPReplayStore` and
+  `validateDPoPProof(replayStore:)`.
+- `DPoPNonceIssuer` and `validateDPoPProof(nonceIssuer:)`.
+- `DPoPKeyPair.privateKeyPkcs8Pem`.
+- `DPoPIssuerKeys`, a rotating key per issuer.
+- `DPoPSignerRotator` and `DPoPSignerProvider` for non-extractable keys.
+
+### Changed
+
+- Lowered the SDK floor to Dart 3.4. Runtime floors are now `crypto` 3.0.4, `dart_jsonwebtoken` 3.2.0 and `uuid` 4.5.0.
+- ES384 and ES512 signing is faster; signatures are unchanged.
+- `validateDPoPProof` compares `htm` with the upper-cased `method`, as
+  `createProof` writes it. A lower-case `htm` for a lower-case `method` is now
+  a `methodMismatch`.
+- `DPoPKeyPair.fromPrivateJwk` now checks `x` or `y` when only one is present,
+  so a JWK with a wrong lone coordinate is rejected.
+- `DPoPNonceStore.sendWithRetry` retries when the response's nonce differs
+  from the one held when the request was sent.
+
+### Fixed
+
+- Concurrent requests answered with the same new nonce now all retry.
+- Calling a `DPoPKeyRotator` from its own `onRotated` no longer deadlocks.
+- An out-of-range `iat` no longer makes `validateDPoPProof` throw.
+
 ## 2.5.1
 
 ### Fixed

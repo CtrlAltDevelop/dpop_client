@@ -1,7 +1,7 @@
 # The dpop_client demo
 
 The page behind
-[ctrlaltdevelop.github.io/dpop_client](https://ctrlaltdevelop.github.io/dpop_client/):
+[ctrlaltdev.me/dpop_client](https://ctrlaltdev.me/dpop_client/):
 generate a key, sign a proof for a request you describe, and read the claims
 a server would check. It is the package itself compiled with
 `dart compile js` — nothing is mocked, and no key or token leaves the browser.
