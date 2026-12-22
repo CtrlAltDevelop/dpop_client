@@ -40,7 +40,7 @@ jobs:
           -o example/web/main.dart.js
           example/web/main.dart
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: example/web
 
