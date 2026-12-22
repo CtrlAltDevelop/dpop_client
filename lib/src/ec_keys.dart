@@ -64,11 +64,12 @@ const int _tagPublicKey = 0xA1;
 /// Jacobian coordinates — see `fast_p256.dart`.
 ECDomainParameters p256() => fastP256;
 
-final ECDomainParameters _p384 = ECCurve_secp384r1();
-final ECDomainParameters _p521 = ECCurve_secp521r1();
+final ECDomainParameters _p384 = jacobianDomain(ECCurve_secp384r1());
+final ECDomainParameters _p521 = jacobianDomain(ECCurve_secp521r1());
 
 /// The domain parameters of [algorithm]'s curve. P-256 multiplies through the
-/// fast generator; P-384 and P-521 are pointycastle's own.
+/// comb; P-384 and P-521 through a
+/// Jacobian double-and-add. All three are otherwise pointycastle's curves.
 ECDomainParameters domainFor(DPoPAlgorithm algorithm) => switch (algorithm) {
   DPoPAlgorithm.es256 => p256(),
   DPoPAlgorithm.es384 => _p384,
