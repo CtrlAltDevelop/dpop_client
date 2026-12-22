@@ -9,32 +9,28 @@ import 'encoding.dart';
 /// (RFC 9449 §8). Doing that by hand means remembering a nonce per server,
 /// reading the header off every response, and retrying exactly once.
 ///
-/// Hold one store for the lifetime of a session and hand it to the client:
+/// Hold one store for the lifetime of a session, hand it to the client and
+/// send through [sendWithRetry]:
 ///
 /// ```dart
 /// final nonces = DPoPNonceStore();
 /// final client = DPoPClient(keyPair, nonces: nonces);
 ///
-/// Future<Response> send(Request request) async {
-///   final proof = client.createProof(url: request.url, method: 'POST');
-///   final response = await _send(request, proof);
-///
-///   // Retry once, and only against a nonce we had not already tried.
-///   if (nonces.update(request.url, response.headers) &&
-///       response.statusCode == 401) {
-///     return send(request);
-///   }
-///   return response;
-/// }
+/// final response = await nonces.sendWithRetry<http.Response>(
+///   url: url,
+///   send: () {
+///     final proof = client.createProof(url: url, method: 'POST');
+///     return http.post(url, headers: proof.headers());
+///   },
+///   statusOf: (r) => r.statusCode,
+///   headersOf: (r) => r.headers,
+/// );
 /// ```
 ///
 /// Nonces are kept per **origin** — scheme, host and port — because that is
 /// the granularity RFC 9449 §8.2 gives them: an authorization server and a
 /// resource server run separate nonce spaces, and offering one server's nonce
 /// to another earns a fresh `401` at best.
-///
-/// [sendWithRetry] wraps that whole loop — send, read the nonce, retry once —
-/// so it does not have to be written at every call site.
 ///
 /// Servers rotate nonces, so a store can be told how long to trust one:
 /// `DPoPNonceStore(ttl: Duration(minutes: 5))` stops offering a nonce that
@@ -100,10 +96,9 @@ class DPoPNonceStore {
   /// origin.
   ///
   /// Returns `true` when the header carried a nonce this store had not seen
-  /// yet — which is exactly the condition for retrying a request that failed
-  /// with `use_dpop_nonce`, and the guard against retrying forever against a
-  /// server that keeps answering `401` with the same nonce. Returns `false`
-  /// when there was no header, or when it repeated the nonce already held.
+  /// yet, and `false` when there was no header or it repeated the nonce held.
+  /// Do not decide a retry on this alone: with concurrent requests only the
+  /// first sees `true`. [sendWithRetry] handles that.
   ///
   /// Header names are matched case-insensitively: `dart:io` and
   /// `package:http` both lower-case them, but a map assembled by hand or by a

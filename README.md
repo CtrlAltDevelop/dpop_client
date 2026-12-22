@@ -52,7 +52,7 @@ request with a message that names none of them. This package is those details.
 
 ```yaml
 dependencies:
-  dpop_client: ">=2.5.0 <3.0.0"
+  dpop_client: ">=2.6.0 <3.0.0"
 ```
 
 Requires Dart 3.12.0 or newer, and so any Flutter release shipping that SDK or
@@ -259,32 +259,7 @@ carries the right nonce for the server it is going to:
 final nonces = DPoPNonceStore();
 final client = DPoPClient(keyPair, nonces: nonces);
 
-Future<Response> send(Request request) async {
-  final proof = client.createProof(url: request.url, method: request.method);
-  final response = await _send(request, proof);
-
-  // `update` returns true only for a nonce this store had not already tried,
-  // which is both the reason to retry and the guard against retrying forever.
-  if (nonces.update(request.url, response.headers) &&
-      response.statusCode == 401) {
-    return send(request);
-  }
-  return response;
-}
-```
-
-Nonces are kept per **origin** — scheme, host and port — because that is the
-granularity the RFC gives them: an authorization server and a resource server
-run separate nonce spaces, and offering one server's nonce to another earns a
-fresh `401` at best. Header names are matched case-insensitively, so a map
-from `dart:io`, `package:http` or a gateway SDK all work.
-
-`sendWithRetry` is that loop written once: it sends, reads the nonce off the
-response, and sends again — at most once — when the server answered `401` or
-`400` with a nonce the store had not tried.
-
-```dart
-final response = await nonces.sendWithRetry<http.Response>(
+await nonces.sendWithRetry<http.Response>(
   url: url,
   send: () {
     final proof = client.createProof(url: url, method: 'POST');
@@ -294,6 +269,16 @@ final response = await nonces.sendWithRetry<http.Response>(
   headersOf: (r) => r.headers,
 );
 ```
+
+`sendWithRetry` sends, reads the nonce off the response, and sends again — at
+most once — when the server answered `401` or `400` with a nonce other than the
+one the request was sent with, so concurrent requests each get their retry.
+
+Nonces are kept per **origin** — scheme, host and port — because that is the
+granularity the RFC gives them: an authorization server and a resource server
+run separate nonce spaces, and offering one server's nonce to another earns a
+fresh `401` at best. Header names are matched case-insensitively, so a map
+from `dart:io`, `package:http` or a gateway SDK all work.
 
 Servers rotate nonces, so `DPoPNonceStore(ttl: Duration(minutes: 5))` stops
 offering one that old, and `maxEntries` (default 256) bounds memory by
@@ -372,6 +357,49 @@ request.headers.addAll(proof.headers(name: 'X-DPOP'));
 Some gateways also want the JWK in a header of its own, even though the proof
 already carries it. `keyPair.jwkJson` is that value.
 
+## More helpers
+
+**Challenges.** `DPoPChallenge.parse` reads the `DPoP` challenge of a
+`WWW-Authenticate` header into a typed, throwable value:
+
+```dart
+final challenge = DPoPChallenge.parse(response.headers['www-authenticate']);
+if (challenge?.error == DPoPErrorCode.invalidToken) await refreshTokens();
+```
+
+**Wrong device clock.** Feed responses to a `DPoPServerClock` and `iat` follows
+each server's `Date` header:
+
+```dart
+final serverClock = DPoPServerClock();
+final client = DPoPClient(keyPair, serverClock: serverClock);
+serverClock.update(url, response.headers);
+```
+
+**Authorization request.** `dpopAuthorizationUrl(url, keyPair.thumbprint)`
+adds `dpop_jkt` (RFC 9449 §10).
+
+**Server metadata.** `DPoPAlgorithm.fromServerMetadata(metadata)` picks an
+algorithm from `dpop_signing_alg_values_supported`, or returns `null`.
+
+**Replays.** `validateDPoPProof(..., replayStore: InMemoryDPoPReplayStore())`
+remembers each `jti` only while its proof could still be accepted. Implement
+`DPoPReplayStore` for a store shared inside one process.
+
+**Stateless nonces.** `DPoPNonceIssuer(secret: bytes)` issues HMAC-signed
+nonces with `issue()`; check them with `verify`, or pass `nonceIssuer:` to the
+validator.
+
+**PKCS#8.** `keyPair.privateKeyPkcs8Pem` is the `PRIVATE KEY` form for Java,
+Go and WebCrypto tooling.
+
+**A key per issuer.** `DPoPIssuerKeys(storageFor: ...)` hands out one
+`DPoPKeyRotator` per authorization server.
+
+**Rotating keystore keys.** `DPoPSignerRotator` rotates non-extractable keys:
+implement `DPoPSignerProvider` (`generate`, `load`, `delete`) over the
+keystore, and only the key's id is stored.
+
 ## Three details this package gets right
 
 Each is easy to get wrong by hand, and none produces a diagnosable error when
@@ -433,8 +461,9 @@ verify is `u1 * G + u2 * Q`: the first product comes from the comb, the second
 from a Jacobian double-and-add with mixed additions that divides once at the
 end. **~1.0 ms against ~4.1 ms** for pointycastle's `ECDSASigner` on the Dart
 VM, and the tests check every verdict against it, including corrupted
-signatures and out-of-range scalars. ES384 and ES512 use pointycastle's own curve code,
-so it is slower on both sides.
+signatures and out-of-range scalars. ES384 and ES512 sign with the same
+Jacobian ladder, without the comb; verifying them is pointycastle's own, so
+slower.
 
 ## Verifying a proof
 
@@ -464,7 +493,7 @@ thumbprint, or `requireTokenBinding: true` (with `accessToken`) to require the
 token's `cnf.jkt` to name the proof's key; either mismatch is
 `DPoPProofProblem.keyMismatch`, and the binding check fails closed for an
 opaque or unbound token. It is a verification **aid**, not a hardened server: it has no
-shared replay store and no nonce issuance, which belong with the server. If
+shared replay store, which belongs with the server. If
 you write a verifier on `dart_jsonwebtoken`, note that `JWT.verify` rejects a
 proof unless you pass `checkHeaderType: false` — a DPoP proof is typed
 `dpop+jwt`, not `JWT`.
