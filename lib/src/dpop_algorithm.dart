@@ -31,6 +31,28 @@ enum DPoPAlgorithm {
   /// The length of a signature in the JWS `r || s` form.
   int get signatureLength => coordinateBytes * 2;
 
+  /// The algorithm to use with a server, read from the
+  /// `dpop_signing_alg_values_supported` of its authorization server metadata
+  /// (RFC 9449 §5.1): the first of [preference] the server lists.
+  ///
+  /// Returns `null` when the member is absent, not a list, or names nothing in
+  /// [preference]. Fetch [metadata] over TLS from the issuer you trust.
+  static DPoPAlgorithm? fromServerMetadata(
+    Map<String, Object?> metadata, {
+    List<DPoPAlgorithm> preference = values,
+  }) {
+    final Object? supported = metadata['dpop_signing_alg_values_supported'];
+    if (supported is! List<Object?>) {
+      return null;
+    }
+    for (final DPoPAlgorithm algorithm in preference) {
+      if (supported.contains(algorithm.jwa)) {
+        return algorithm;
+      }
+    }
+    return null;
+  }
+
   /// The algorithm whose JWS name is [jwa], or `null` for any other,
   /// including `none` and the symmetric ones.
   static DPoPAlgorithm? fromJwa(Object? jwa) {

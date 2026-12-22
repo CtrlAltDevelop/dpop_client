@@ -223,6 +223,12 @@ class DPoPKeyPair implements DPoPSigner {
   /// The private key in SEC 1 PEM form, for persisting to secure storage.
   late final String privateKeyPem = encodeEcPrivateKeyToPem(privateKey);
 
+  /// The private key in PKCS#8 `PRIVATE KEY` PEM form, which Java, Go and
+  /// WebCrypto tooling expects. As secret as [privateKeyPem].
+  late final String privateKeyPkcs8Pem = encodeEcPrivateKeyToPkcs8Pem(
+    privateKey,
+  );
+
   /// The public key in SPKI PEM form.
   late final String publicKeyPem = encodeEcPublicKeyToPem(publicKey);
 

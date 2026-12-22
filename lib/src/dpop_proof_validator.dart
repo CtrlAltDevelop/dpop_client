@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:pointycastle/ecc/api.dart';
 
 import 'dpop_algorithm.dart';
+import 'dpop_nonce_issuer.dart';
+import 'dpop_replay_store.dart';
 import 'ec_keys.dart';
 import 'encoding.dart';
 import 'jwk_thumbprint.dart';
@@ -122,10 +124,15 @@ class DPoPProofValidation {
 /// `jti`: a proof that otherwise passes has its `jti` added to the set, so
 /// the same set can be handed to every call.
 ///
+/// Pass a [replayStore] to reject replays without the unbounded growth of
+/// [seenJtis]: a proof that otherwise passes is recorded until it would be
+/// [DPoPProofProblem.expired] anyway. Pass a [nonceIssuer] to require a nonce
+/// that issuer made and that has not expired.
+///
 /// This is a **verification aid, not a hardened server library**: it has no
-/// shared replay store, no nonce issuance and no policy beyond the parameters.
-/// Use it to test clients and to prototype; give a production server the
-/// store-backed replay detection and nonce rotation it needs.
+/// shared replay store and no policy beyond the parameters. A server running
+/// more than one process has to implement [DPoPReplayStore] over shared
+/// storage.
 ///
 /// Never throws for bad input; every failure is a [DPoPProofProblem].
 DPoPProofValidation validateDPoPProof(
@@ -140,7 +147,10 @@ DPoPProofValidation validateDPoPProof(
   Set<String>? seenJtis,
   String? expectedJkt,
   bool requireTokenBinding = false,
+  DPoPReplayStore? replayStore,
+  DPoPNonceIssuer? nonceIssuer,
 }) {
+  final DateTime moment = now ?? DateTime.now();
   final List<String> segments = proof.split('.');
   final Map<String, Object?>? header = segments.length == 3
       ? _decodeObject(segments[0])
@@ -193,7 +203,7 @@ DPoPProofValidation validateDPoPProof(
     url: url,
     accessToken: accessToken,
     nonce: nonce,
-    now: now ?? DateTime.now(),
+    now: moment,
     maxAge: maxAge,
     clockSkew: clockSkew,
     seenJtis: seenJtis,
@@ -203,6 +213,27 @@ DPoPProofValidation validateDPoPProof(
   if ((expectedJkt != null && thumbprint != expectedJkt) ||
       (requireTokenBinding && (boundJkt == null || thumbprint != boundJkt))) {
     problems.add(DPoPProofProblem.keyMismatch);
+  }
+
+  if (nonceIssuer != null) {
+    final Object? claimed = claims['nonce'];
+    if (claimed is! String || !nonceIssuer.verify(claimed, now: moment)) {
+      problems.add(DPoPProofProblem.nonceMismatch);
+    }
+  }
+
+  // Last, so only a proof that is otherwise good uses up its `jti`.
+  if (problems.isEmpty &&
+      replayStore != null &&
+      !replayStore.add(
+        claims['jti']! as String,
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(
+          (claims['iat']! as int) * 1000,
+          isUtc: true,
+        ).add(maxAge),
+        now: moment,
+      )) {
+    problems.add(DPoPProofProblem.replayed);
   }
 
   if (problems.isEmpty) {

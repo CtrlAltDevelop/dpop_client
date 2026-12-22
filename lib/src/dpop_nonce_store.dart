@@ -1,3 +1,5 @@
+import 'encoding.dart';
+
 /// Remembers the most recent `DPoP-Nonce` each server issued.
 ///
 /// A server that wants a nonce answers `401` with `error="use_dpop_nonce"` and
@@ -78,7 +80,7 @@ class DPoPNonceStore {
   /// A client built with this store passes it to every proof on its own;
   /// reach for this only to inspect what is held.
   String? nonceFor(Uri url) {
-    final String origin = _originOf(url);
+    final String origin = originOf(url);
     final _Entry? entry = _byOrigin[origin];
     if (entry == null) {
       return null;
@@ -111,7 +113,7 @@ class DPoPNonceStore {
     if (issued == null || issued.isEmpty) {
       return false;
     }
-    final String origin = _originOf(url);
+    final String origin = originOf(url);
     final _Entry? held = _byOrigin[origin];
     final bool isNew = held == null || _isExpired(held) || held.nonce != issued;
     // Even a repeat is stored again: the server vouching for the nonce once
@@ -184,7 +186,7 @@ class DPoPNonceStore {
   /// Worth doing when a server rejects a proof for a reason other than
   /// `use_dpop_nonce`, so the next request is not built on a nonce the server
   /// has stopped accepting.
-  void forget(Uri url) => _byOrigin.remove(_originOf(url));
+  void forget(Uri url) => _byOrigin.remove(originOf(url));
 
   /// Forgets every nonce. Call it on sign-out, alongside dropping the key.
   void clear() => _byOrigin.clear();
@@ -201,19 +203,6 @@ class DPoPNonceStore {
     }
     return null;
   }
-
-  /// `scheme://host:port`, the key a nonce is held under.
-  ///
-  /// The port is always written out, so a URL that states the default port
-  /// and one that leaves it implicit share an entry.
-  static String _originOf(Uri url) =>
-      '${url.scheme}://${url.host}:${url.hasPort ? url.port : _defaultPortOf(url.scheme)}';
-
-  static int _defaultPortOf(String scheme) => switch (scheme) {
-    'https' || 'wss' => 443,
-    'http' || 'ws' => 80,
-    _ => 0,
-  };
 }
 
 /// A nonce and when the server last vouched for it.
