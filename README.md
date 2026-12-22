@@ -1,14 +1,19 @@
 # dpop_client
 
-**▶ [Live demo](https://ctrlaltdev.me/dpop_client/)** — try it in the browser.
+<p align="center">
+  <a href="https://ctrlaltdev.me/dpop_client/">
+    <img src="https://img.shields.io/badge/%E2%96%B6_LIVE_DEMO-Try_it_in_your_browser-0175C2?style=for-the-badge&logo=dart&logoColor=white&labelColor=0F172A" alt="Live demo: try it in your browser" height="44">
+  </a>
+</p>
 
 [![pub package](https://img.shields.io/pub/v/dpop_client.svg)](https://pub.dev/packages/dpop_client)
 [![pub points](https://img.shields.io/pub/points/dpop_client)](https://pub.dev/packages/dpop_client/score)
-[![CI](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml)
+[![pub likes](https://img.shields.io/pub/likes/dpop_client)](https://pub.dev/packages/dpop_client/score)
+[![CI](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml?query=branch%3Amain)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/dpop_client/blob/main/LICENSE)
-[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2.svg?logo=dart)](https://dart.dev)
-[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/dpop_client.svg)](https://github.com/CtrlAltDevelop/dpop_client/commits)
 [![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/dpop_client/)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/dpop_client/main)](https://github.com/CtrlAltDevelop/dpop_client/commits/main)
 
 DPoP proof JWTs for Dart, as specified by
 [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) — ES256, ES384 and ES512 key
