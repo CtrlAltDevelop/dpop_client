@@ -15,7 +15,7 @@ String originOf(Uri url) =>
     '${url.scheme}://${url.host}:${url.hasPort ? url.port : _defaultPortOf(url.scheme)}';
 
 int _defaultPortOf(String scheme) => switch (scheme) {
-  'https' || 'wss' => 443,
-  'http' || 'ws' => 80,
-  _ => 0,
-};
+      'https' || 'wss' => 443,
+      'http' || 'ws' => 80,
+      _ => 0,
+    };

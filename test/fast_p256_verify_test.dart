@@ -54,16 +54,16 @@ void main() {
     final BigInt n = standard.n;
     final List<(Uint8List, BigInt, BigInt)> cases =
         <(Uint8List, BigInt, BigInt)>[
-          (Uint8List.fromList(<int>[1, 2, 4]), r, s),
-          (message, r + BigInt.one, s),
-          (message, r, s + BigInt.one),
-          (message, s, r),
-          (message, BigInt.zero, s),
-          (message, r, BigInt.zero),
-          (message, n, s),
-          (message, r, n),
-          (message, r + n, s),
-        ];
+      (Uint8List.fromList(<int>[1, 2, 4]), r, s),
+      (message, r + BigInt.one, s),
+      (message, r, s + BigInt.one),
+      (message, s, r),
+      (message, BigInt.zero, s),
+      (message, r, BigInt.zero),
+      (message, n, s),
+      (message, r, n),
+      (message, r + n, s),
+    ];
     for (final (Uint8List m, BigInt cr, BigInt cs) in cases) {
       expect(verifyP256(key.publicKey, m, cr, cs), isFalse, reason: '$cr $cs');
     }

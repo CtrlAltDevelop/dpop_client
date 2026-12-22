@@ -17,7 +17,7 @@ import 'encoding.dart';
 class DPoPServerClock {
   /// Creates a clock with no offsets. [clock] is the device clock, for tests.
   DPoPServerClock({DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+      : _clock = clock ?? DateTime.now;
 
   final DateTime Function() _clock;
 

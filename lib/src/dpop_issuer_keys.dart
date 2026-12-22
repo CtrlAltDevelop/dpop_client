@@ -42,8 +42,7 @@ class DPoPIssuerKeys {
     String issuer,
     DPoPKeyPair? previous,
     DPoPKeyPair next,
-  )?
-  onRotated;
+  )? onRotated;
 
   /// The clock keys are aged by, `DateTime.now` when `null`.
   final DateTime Function()? clock;
@@ -69,7 +68,7 @@ class DPoPIssuerKeys {
         onRotated: callback == null
             ? null
             : (DPoPKeyPair? previous, DPoPKeyPair next) =>
-                  callback(issuer, previous, next),
+                callback(issuer, previous, next),
       ),
     );
   }

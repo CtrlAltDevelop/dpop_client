@@ -152,12 +152,10 @@ DPoPProofValidation validateDPoPProof(
 }) {
   final DateTime moment = now ?? DateTime.now();
   final List<String> segments = proof.split('.');
-  final Map<String, Object?>? header = segments.length == 3
-      ? _decodeObject(segments[0])
-      : null;
-  final Map<String, Object?>? claims = header == null
-      ? null
-      : _decodeObject(segments[1]);
+  final Map<String, Object?>? header =
+      segments.length == 3 ? _decodeObject(segments[0]) : null;
+  final Map<String, Object?>? claims =
+      header == null ? null : _decodeObject(segments[1]);
   if (header == null || claims == null) {
     return const DPoPProofValidation(
       problems: <DPoPProofProblem>[DPoPProofProblem.malformed],
@@ -175,9 +173,8 @@ DPoPProofValidation validateDPoPProof(
     problems.add(DPoPProofProblem.unsupportedAlgorithm);
   }
 
-  final ECPublicKey? key = algorithm == null
-      ? null
-      : _publicKeyOf(header['jwk'], algorithm);
+  final ECPublicKey? key =
+      algorithm == null ? null : _publicKeyOf(header['jwk'], algorithm);
   if (algorithm != null && key == null) {
     problems.add(DPoPProofProblem.badJwk);
   }
@@ -311,9 +308,8 @@ const int _maxEpochSeconds = 8640000000000;
 /// The `cnf.jkt` of a JWT [token], or `null` if it has none that is a string.
 String? _boundJkt(String? token) {
   final List<String> parts = token?.split('.') ?? const <String>[];
-  final Map<String, Object?>? payload = parts.length == 3
-      ? _decodeObject(parts[1])
-      : null;
+  final Map<String, Object?>? payload =
+      parts.length == 3 ? _decodeObject(parts[1]) : null;
   final Object? cnf = payload?['cnf'];
   final Object? jkt = cnf is Map<Object?, Object?> ? cnf['jkt'] : null;
   return jkt is String ? jkt : null;

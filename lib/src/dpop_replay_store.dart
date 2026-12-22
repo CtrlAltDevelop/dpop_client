@@ -33,9 +33,8 @@ class InMemoryDPoPReplayStore implements DPoPReplayStore {
     // Purging only when the store has doubled keeps `add` constant on average.
     if (_expiry.length >= _purgeAt) {
       _expiry.removeWhere((String _, DateTime at) => now.isAfter(at));
-      _purgeAt = _expiry.length * 2 < _minPurgeAt
-          ? _minPurgeAt
-          : _expiry.length * 2;
+      _purgeAt =
+          _expiry.length * 2 < _minPurgeAt ? _minPurgeAt : _expiry.length * 2;
     }
     return true;
   }

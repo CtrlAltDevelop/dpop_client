@@ -21,8 +21,8 @@ class DPoPNonceIssuer {
     this.ttl = const Duration(minutes: 5),
     this.clockSkew = const Duration(seconds: 5),
     DateTime Function()? clock,
-  }) : _hmac = Hmac(sha256, _checked(secret)),
-       _clock = clock ?? DateTime.now {
+  })  : _hmac = Hmac(sha256, _checked(secret)),
+        _clock = clock ?? DateTime.now {
     if (ttl <= Duration.zero) {
       throw ArgumentError.value(ttl, 'ttl', 'must be positive');
     }

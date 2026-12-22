@@ -20,11 +20,11 @@ void main() {
     }
 
     Future<_Reply> call() => store.sendWithRetry<_Reply>(
-      url: url,
-      send: send,
-      statusOf: (_Reply r) => r.status,
-      headersOf: (_Reply r) => r.headers,
-    );
+          url: url,
+          send: send,
+          statusOf: (_Reply r) => r.status,
+          headersOf: (_Reply r) => r.headers,
+        );
 
     final List<_Reply> replies = await Future.wait(<Future<_Reply>>[
       call(),
@@ -43,8 +43,8 @@ void main() {
       },
     );
     final DPoPKeyPair key = await rotator.current().timeout(
-      const Duration(seconds: 5),
-    );
+          const Duration(seconds: 5),
+        );
     expect(seen!.thumbprint, key.thumbprint);
   });
 
@@ -93,8 +93,17 @@ void main() {
     String proofWithIat(int iat) {
       String part(Object value) =>
           base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
-      return '${part(<String, Object>{'typ': 'dpop+jwt', 'alg': 'ES256', 'jwk': pair.jwk})}.'
-          '${part(<String, Object>{'htm': 'GET', 'htu': '$url', 'iat': iat, 'jti': 'j'})}.AA';
+      return '${part(<String, Object>{
+            'typ': 'dpop+jwt',
+            'alg': 'ES256',
+            'jwk': pair.jwk
+          })}.'
+          '${part(<String, Object>{
+            'htm': 'GET',
+            'htu': '$url',
+            'iat': iat,
+            'jti': 'j'
+          })}.AA';
     }
 
     test('an out-of-range iat is a problem, not a throw', () {

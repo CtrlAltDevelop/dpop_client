@@ -12,9 +12,9 @@ void main() {
 
   for (final (DPoPAlgorithm algorithm, ECDomainParameters standard)
       in <(DPoPAlgorithm, ECDomainParameters)>[
-        (DPoPAlgorithm.es384, ECCurve_secp384r1()),
-        (DPoPAlgorithm.es512, ECCurve_secp521r1()),
-      ]) {
+    (DPoPAlgorithm.es384, ECCurve_secp384r1()),
+    (DPoPAlgorithm.es512, ECCurve_secp521r1()),
+  ]) {
     test('${algorithm.curve} k*G matches pointycastle', () {
       final BigInt n = standard.n;
       final List<BigInt> scalars = <BigInt>[

@@ -38,7 +38,7 @@ enum DPoPErrorCode {
 class DPoPChallenge implements Exception {
   /// Wraps the auth parameters of a `DPoP` challenge, names in lower case.
   DPoPChallenge(Map<String, String> params)
-    : params = Map<String, String>.unmodifiable(params);
+      : params = Map<String, String>.unmodifiable(params);
 
   /// Reads the first `DPoP` challenge in [header], the value of
   /// `WWW-Authenticate`, which may list other schemes too.
@@ -98,14 +98,13 @@ class DPoPChallenge implements Exception {
 
   /// The algorithms of the `algs` parameter that this package supports.
   List<DPoPAlgorithm> get algorithms => List<DPoPAlgorithm>.unmodifiable(
-    (params['algs'] ?? '')
-        .split(' ')
-        .map(DPoPAlgorithm.fromJwa)
-        .whereType<DPoPAlgorithm>(),
-  );
+        (params['algs'] ?? '')
+            .split(' ')
+            .map(DPoPAlgorithm.fromJwa)
+            .whereType<DPoPAlgorithm>(),
+      );
 
   @override
-  String toString() =>
-      'DPoPChallenge(${params['error'] ?? 'no error'}'
+  String toString() => 'DPoPChallenge(${params['error'] ?? 'no error'}'
       '${errorDescription == null ? '' : ': $errorDescription'})';
 }

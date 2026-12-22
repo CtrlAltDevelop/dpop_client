@@ -33,13 +33,14 @@ void main() {
     Duration maxAge = const Duration(days: 30),
     DPoPAlgorithm algorithm = DPoPAlgorithm.es256,
     DPoPRotationCallback? onRotated,
-  }) => DPoPKeyRotator(
-    storage: storage,
-    maxAge: maxAge,
-    algorithm: algorithm,
-    clock: () => clock,
-    onRotated: onRotated,
-  );
+  }) =>
+      DPoPKeyRotator(
+        storage: storage,
+        maxAge: maxAge,
+        algorithm: algorithm,
+        clock: () => clock,
+        onRotated: onRotated,
+      );
 
   setUp(() {
     storage = RecordingStorage();

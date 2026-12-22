@@ -7,11 +7,9 @@ String b64(Object value) => base64Url
     .encode(value is String ? utf8.encode(value) : value as List<int>)
     .replaceAll('=', '');
 
-Map<String, dynamic> part(String jwt, int i) =>
-    jsonDecode(
-          utf8.decode(base64Url.decode(base64Url.normalize(jwt.split('.')[i]))),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> part(String jwt, int i) => jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(jwt.split('.')[i]))),
+    ) as Map<String, dynamic>;
 
 /// [jwt] with its payload replaced, keeping the original signature.
 String withPayload(String jwt, Map<String, dynamic> payload) {
@@ -40,14 +38,15 @@ void main() {
     String? nonce,
     DateTime? issuedAt,
     String? jwtId,
-  }) => client.createProof(
-    url: url,
-    method: 'post',
-    accessToken: accessToken,
-    nonce: nonce,
-    issuedAt: issuedAt ?? now,
-    jwtId: jwtId,
-  );
+  }) =>
+      client.createProof(
+        url: url,
+        method: 'post',
+        accessToken: accessToken,
+        nonce: nonce,
+        issuedAt: issuedAt ?? now,
+        jwtId: jwtId,
+      );
 
   DPoPProofValidation check(
     String token, {
@@ -56,16 +55,17 @@ void main() {
     DateTime? at,
     Set<String>? seenJtis,
     Duration maxAge = const Duration(seconds: 60),
-  }) => validateDPoPProof(
-    token,
-    method: 'POST',
-    url: url,
-    accessToken: accessToken,
-    nonce: nonce,
-    now: at ?? now,
-    maxAge: maxAge,
-    seenJtis: seenJtis,
-  );
+  }) =>
+      validateDPoPProof(
+        token,
+        method: 'POST',
+        url: url,
+        accessToken: accessToken,
+        nonce: nonce,
+        now: at ?? now,
+        maxAge: maxAge,
+        seenJtis: seenJtis,
+      );
 
   group('a valid proof', () {
     test('passes and exposes the key, claims and thumbprint', () {

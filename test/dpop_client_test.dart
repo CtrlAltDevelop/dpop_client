@@ -9,22 +9,18 @@ import 'golden_key.dart';
 
 /// Decodes a JWT's header without verifying it, the way a server would before
 /// picking a key.
-Map<String, dynamic> headerOf(String token) =>
-    jsonDecode(
-          utf8.decode(
-            base64Url.decode(base64Url.normalize(token.split('.').first)),
-          ),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> headerOf(String token) => jsonDecode(
+      utf8.decode(
+        base64Url.decode(base64Url.normalize(token.split('.').first)),
+      ),
+    ) as Map<String, dynamic>;
 
 /// Decodes a JWT's payload without verifying it.
-Map<String, dynamic> payloadOf(String token) =>
-    jsonDecode(
-          utf8.decode(
-            base64Url.decode(base64Url.normalize(token.split('.')[1])),
-          ),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> payloadOf(String token) => jsonDecode(
+      utf8.decode(
+        base64Url.decode(base64Url.normalize(token.split('.')[1])),
+      ),
+    ) as Map<String, dynamic>;
 
 void main() {
   final pair = DPoPKeyPair.fromPrivateKeyPem(goldenPrivateKeyPem);
@@ -128,11 +124,9 @@ void main() {
         'https://api.example.com/v1/orders#x',
         'https://api.example.com/v1/orders?limit=20#x',
       ]) {
-        final htu =
-            payloadOf(
-                  client.createProof(url: Uri.parse(raw), method: 'GET').token,
-                )['htu']
-                as String;
+        final htu = payloadOf(
+          client.createProof(url: Uri.parse(raw), method: 'GET').token,
+        )['htu'] as String;
 
         expect(htu, isNot(endsWith('?')), reason: raw);
         expect(htu, isNot(contains('#')), reason: raw);
@@ -184,18 +178,16 @@ void main() {
     test('drops userinfo', () {
       // A target URI has no userinfo component, so leaving it in never
       // matches — and writes the password into a JWT the server may log.
-      final htu =
-          payloadOf(
-                client
-                    .createProof(
-                      url: Uri.parse(
-                        'https://user:s3cret@api.example.com/v1/x',
-                      ),
-                      method: 'GET',
-                    )
-                    .token,
-              )['htu']
-              as String;
+      final htu = payloadOf(
+        client
+            .createProof(
+              url: Uri.parse(
+                'https://user:s3cret@api.example.com/v1/x',
+              ),
+              method: 'GET',
+            )
+            .token,
+      )['htu'] as String;
 
       expect(htu, 'https://api.example.com/v1/x');
       expect(htu, isNot(contains('s3cret')));

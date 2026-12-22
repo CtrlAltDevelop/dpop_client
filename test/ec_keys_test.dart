@@ -17,13 +17,14 @@ import 'golden_key.dart';
 
 /// The DER inside a PEM's armour.
 Uint8List derOf(String pem) => base64.decode(
-  pem
-      .split(RegExp(r'\r?\n'))
-      .where(
-        (String line) => !line.startsWith('-----') && line.trim().isNotEmpty,
-      )
-      .join(),
-);
+      pem
+          .split(RegExp(r'\r?\n'))
+          .where(
+            (String line) =>
+                !line.startsWith('-----') && line.trim().isNotEmpty,
+          )
+          .join(),
+    );
 
 /// The `privateKey` OCTET STRING of a SEC 1 `ECPrivateKey`.
 Uint8List sec1ScalarOf(String pem) {
@@ -62,8 +63,7 @@ void main() {
   group('PEM bundles', () {
     test('an EC PARAMETERS block ahead of the key is skipped', () {
       // What `openssl ecparam -name prime256v1 -genkey` writes.
-      final bundle =
-          '-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n'
+      final bundle = '-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n'
           '-----END EC PARAMETERS-----\n$goldenPrivateKeyPem\n';
 
       expect(

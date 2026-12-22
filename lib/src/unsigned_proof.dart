@@ -67,8 +67,7 @@ class UnsignedProof {
     };
 
     return UnsignedProof._(
-      signingInput:
-          '${base64UrlUnpadded(utf8.encode(jsonEncode(header)))}.'
+      signingInput: '${base64UrlUnpadded(utf8.encode(jsonEncode(header)))}.'
           '${base64UrlUnpadded(utf8.encode(jsonEncode(payload)))}',
       publicJwk: publicJwk,
       algorithm: algorithm,
@@ -156,13 +155,13 @@ class UnsignedProof {
   ///   when the path is empty, so `https://api.example.com` is reconstructed
   ///   server-side as `https://api.example.com/`.
   static String htuOf(Uri url) => Uri(
-    scheme: url.scheme,
-    host: url.host,
-    port: url.hasPort && url.port != _defaultPorts[url.scheme]
-        ? url.port
-        : null,
-    path: url.path.isEmpty ? '/' : url.path,
-  ).toString();
+        scheme: url.scheme,
+        host: url.host,
+        port: url.hasPort && url.port != _defaultPorts[url.scheme]
+            ? url.port
+            : null,
+        path: url.path.isEmpty ? '/' : url.path,
+      ).toString();
 
   /// Dart's `Uri` already drops the default port of `http` and `https` while
   /// parsing, but knows nothing of `ws` and `wss`, so `wss://host:443/x` would

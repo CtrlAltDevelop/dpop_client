@@ -44,7 +44,7 @@ class DPoPKeyPair implements DPoPSigner {
   /// halves are on different ones, which would otherwise be published under
   /// the wrong `crv` and fail at the server as a bad signature.
   DPoPKeyPair({required this.privateKey, required this.publicKey})
-    : algorithm = _algorithmOfPair(privateKey, publicKey);
+      : algorithm = _algorithmOfPair(privateKey, publicKey);
 
   /// Generates a fresh key pair from the platform's secure entropy: P-256 by
   /// default, P-384 with `algorithm: DPoPAlgorithm.es384`.
@@ -350,7 +350,7 @@ class DPoPKeyPair implements DPoPSigner {
         'publicKey',
         pub == null
             ? 'must be a P-256, P-384 or P-521 key; this package signs DPoP proofs '
-                  'with ES256, ES384 and ES512 only'
+                'with ES256, ES384 and ES512 only'
             : 'is on ${pub.curve} but the private key is on ${priv.curve}',
       );
     }

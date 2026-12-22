@@ -24,8 +24,8 @@ abstract interface class DPoPSignerProvider {
 ///
 /// [previous] is `null` for the first key. It can still sign until this
 /// callback completes, and is deleted afterwards.
-typedef DPoPSignerRotationCallback =
-    Future<void> Function(DPoPSigner? previous, DPoPSigner next);
+typedef DPoPSignerRotationCallback = Future<void> Function(
+    DPoPSigner? previous, DPoPSigner next);
 
 /// What `DPoPKeyRotator` is to an in-memory key, for one that cannot be
 /// exported: the storage holds only its id and creation time.
@@ -88,45 +88,45 @@ class DPoPSignerRotator {
   /// Also throws a [StateError] if [onRotated] called [clear]; if it rotated
   /// again, the newest signer is returned.
   Future<DPoPSigner> current() => _queue.run(() async {
-    await _load();
-    final DPoPSigner? signer = _signer;
-    final DateTime? created = _createdAt;
-    if (signer != null &&
-        created != null &&
-        _clock().difference(created) <= maxAge) {
-      return signer;
-    }
-    return _generate();
-  });
+        await _load();
+        final DPoPSigner? signer = _signer;
+        final DateTime? created = _createdAt;
+        if (signer != null &&
+            created != null &&
+            _clock().difference(created) <= maxAge) {
+          return signer;
+        }
+        return _generate();
+      });
 
   /// Replaces the key now, whatever its age.
   Future<DPoPSigner> rotate() => _queue.run(() async {
-    await _load();
-    return _generate();
-  });
+        await _load();
+        return _generate();
+      });
 
   /// Destroys the recorded key and forgets it.
   Future<void> clear() => _queue.run(() async {
-    String? keyId = _keyId;
-    if (keyId == null) {
-      try {
-        keyId = (await _read())?.keyId;
-      } on FormatException {
-        // An unreadable record names no key; dropping it is all there is.
-      }
-    }
-    if (keyId != null) {
-      await provider.delete(keyId);
-    }
-    await storage.delete();
-    _signer = null;
-    _keyId = null;
-    _createdAt = null;
-    _previousThumbprint = null;
-  });
+        String? keyId = _keyId;
+        if (keyId == null) {
+          try {
+            keyId = (await _read())?.keyId;
+          } on FormatException {
+            // An unreadable record names no key; dropping it is all there is.
+          }
+        }
+        if (keyId != null) {
+          await provider.delete(keyId);
+        }
+        await storage.delete();
+        _signer = null;
+        _keyId = null;
+        _createdAt = null;
+        _previousThumbprint = null;
+      });
 
   Future<({String keyId, DateTime createdAt, String? previous})?>
-  _read() async {
+      _read() async {
     final String? raw = await storage.read();
     if (raw == null) {
       return null;
@@ -174,9 +174,8 @@ class DPoPSignerRotator {
   Future<DPoPSigner> _generate() async {
     final DPoPSigner? previous = _signer;
     final String? previousId = _keyId;
-    final String? previousThumbprint = previous == null
-        ? null
-        : dpopThumbprint(previous.publicJwk);
+    final String? previousThumbprint =
+        previous == null ? null : dpopThumbprint(previous.publicJwk);
     final String keyId = const Uuid().v4();
     final DateTime created = _clock().toUtc();
     final DPoPSigner next;

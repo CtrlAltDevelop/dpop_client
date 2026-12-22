@@ -8,14 +8,14 @@ import 'golden_key.dart';
 /// The golden fixture's private JWK, the shape `crypto.subtle.exportKey`
 /// hands back — extra members and all.
 Map<String, Object?> webCryptoExport(DPoPKeyPair pair) => <String, Object?>{
-  'crv': 'P-256',
-  'd': pair.privateJwk['d'],
-  'ext': true,
-  'key_ops': <String>['sign'],
-  'kty': 'EC',
-  'x': pair.jwk['x'],
-  'y': pair.jwk['y'],
-};
+      'crv': 'P-256',
+      'd': pair.privateJwk['d'],
+      'ext': true,
+      'key_ops': <String>['sign'],
+      'kty': 'EC',
+      'x': pair.jwk['x'],
+      'y': pair.jwk['y'],
+    };
 
 void main() {
   final DPoPKeyPair golden = DPoPKeyPair.fromPrivateKeyPem(goldenPrivateKeyPem);

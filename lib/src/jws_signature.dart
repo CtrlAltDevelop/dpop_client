@@ -44,14 +44,15 @@ Uint8List _signDeterministic(
 ) {
   final int width = algorithm.coordinateBytes;
   final ECDSASigner signer =
-      ECDSASigner(digest, HMac(digest, _sha2LargeBlockBytes))..init(
-        true,
-        // Re-wrapped, as in signEs256: a key handed in from outside carries
-        // pointycastle's affine generator.
-        PrivateKeyParameter<ECPrivateKey>(
-          ECPrivateKey(key.d, domainFor(algorithm)),
-        ),
-      );
+      ECDSASigner(digest, HMac(digest, _sha2LargeBlockBytes))
+        ..init(
+          true,
+          // Re-wrapped, as in signEs256: a key handed in from outside carries
+          // pointycastle's affine generator.
+          PrivateKeyParameter<ECPrivateKey>(
+            ECPrivateKey(key.d, domainFor(algorithm)),
+          ),
+        );
   final ECSignature signature =
       signer.generateSignature(message) as ECSignature;
   return Uint8List.fromList(<int>[

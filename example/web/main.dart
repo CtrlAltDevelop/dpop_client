@@ -115,5 +115,6 @@ String _issueNonce(String url, String nonce) {
 
 /// A JWT segment, decoded the way a server reads it before verifying.
 Object? _segment(String token, int index) => jsonDecode(
-  utf8.decode(base64Url.decode(base64Url.normalize(token.split('.')[index]))),
-);
+      utf8.decode(
+          base64Url.decode(base64Url.normalize(token.split('.')[index]))),
+    );

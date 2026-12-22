@@ -6,13 +6,11 @@ import 'package:test/test.dart';
 import 'golden_key.dart';
 
 /// The claims of a proof, read without verifying it — what a server sees.
-Map<String, dynamic> payloadOf(String token) =>
-    jsonDecode(
-          utf8.decode(
-            base64Url.decode(base64Url.normalize(token.split('.')[1])),
-          ),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> payloadOf(String token) => jsonDecode(
+      utf8.decode(
+        base64Url.decode(base64Url.normalize(token.split('.')[1])),
+      ),
+    ) as Map<String, dynamic>;
 
 void main() {
   final Uri api = Uri.parse('https://api.example.com/v1/orders?limit=20');

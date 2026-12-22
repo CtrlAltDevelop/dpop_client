@@ -11,8 +11,8 @@ import 'serial_queue.dart';
 /// An access token is bound to the old key's thumbprint, so this is the place
 /// to refresh or re-issue tokens for [next] — the new key is already stored
 /// when this runs.
-typedef DPoPRotationCallback =
-    Future<void> Function(DPoPKeyPair? previous, DPoPKeyPair next);
+typedef DPoPRotationCallback = Future<void> Function(
+    DPoPKeyPair? previous, DPoPKeyPair next);
 
 /// Keeps one DPoP key in a [DPoPKeyStorage] and replaces it on a schedule.
 ///
@@ -93,31 +93,31 @@ class DPoPKeyRotator {
   /// Throws a [StateError] if [onRotated] called [clear]; if it rotated
   /// again, the newest key is returned.
   Future<DPoPKeyPair> current() => _queue.run(() async {
-    await _load();
-    final DPoPKeyPair? key = _key;
-    final DateTime? created = _createdAt;
-    if (key != null &&
-        created != null &&
-        _clock().difference(created) <= maxAge) {
-      return key;
-    }
-    return _generate();
-  });
+        await _load();
+        final DPoPKeyPair? key = _key;
+        final DateTime? created = _createdAt;
+        if (key != null &&
+            created != null &&
+            _clock().difference(created) <= maxAge) {
+          return key;
+        }
+        return _generate();
+      });
 
   /// Replaces the key now, whatever its age.
   Future<DPoPKeyPair> rotate() => _queue.run(() async {
-    await _load();
-    return _generate();
-  });
+        await _load();
+        return _generate();
+      });
 
   /// Deletes the stored key and forgets the one in memory. The next
   /// [current] generates a fresh one.
   Future<void> clear() => _queue.run(() async {
-    await storage.delete();
-    _key = null;
-    _createdAt = null;
-    _previousThumbprint = null;
-  });
+        await storage.delete();
+        _key = null;
+        _createdAt = null;
+        _previousThumbprint = null;
+      });
 
   Future<void> _load() async {
     if (_key != null) {

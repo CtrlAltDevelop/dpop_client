@@ -48,7 +48,7 @@ class DPoPNonceStore {
   /// nothing expires, which is the behaviour of earlier versions. At most
   /// [maxEntries] origins are held. [clock] is for tests.
   DPoPNonceStore({this.ttl, this.maxEntries = 256, DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now {
+      : _clock = clock ?? DateTime.now {
     if (maxEntries < 1) {
       throw ArgumentError.value(maxEntries, 'maxEntries', 'must be at least 1');
     }

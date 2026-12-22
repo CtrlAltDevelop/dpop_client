@@ -123,13 +123,13 @@ void main() {
         pair,
       ).createProof(url: url, method: 'GET', issuedAt: time).token;
       DPoPProofValidation check({Set<String>? seen}) => validateDPoPProof(
-        token,
-        method: 'GET',
-        url: url,
-        now: time,
-        replayStore: store,
-        seenJtis: seen,
-      );
+            token,
+            method: 'GET',
+            url: url,
+            now: time,
+            replayStore: store,
+            seenJtis: seen,
+          );
       expect(check().isValid, isTrue);
       final Set<String> seen = <String>{};
       expect(check(seen: seen).problems, <DPoPProofProblem>[
@@ -194,14 +194,15 @@ void main() {
     test('validateDPoPProof requires one of its nonces', () {
       final DPoPClient client = DPoPClient(DPoPKeyPair.generate());
       DPoPProofValidation check(String? nonce) => validateDPoPProof(
-        client
-            .createProof(url: url, method: 'GET', nonce: nonce, issuedAt: time)
-            .token,
-        method: 'GET',
-        url: url,
-        now: time,
-        nonceIssuer: issuer(),
-      );
+            client
+                .createProof(
+                    url: url, method: 'GET', nonce: nonce, issuedAt: time)
+                .token,
+            method: 'GET',
+            url: url,
+            now: time,
+            nonceIssuer: issuer(),
+          );
       expect(check(issuer().issue()).isValid, isTrue);
       for (final String? bad in <String?>[null, 'made-up']) {
         expect(check(bad).problems, <DPoPProofProblem>[

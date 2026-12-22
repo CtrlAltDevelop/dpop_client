@@ -40,10 +40,10 @@ const String _secp521r1Oid = '1.3.132.0.35';
 
 /// The named-curve OID of [algorithm]'s curve.
 String _oidOf(DPoPAlgorithm algorithm) => switch (algorithm) {
-  DPoPAlgorithm.es256 => _prime256v1Oid,
-  DPoPAlgorithm.es384 => _secp384r1Oid,
-  DPoPAlgorithm.es512 => _secp521r1Oid,
-};
+      DPoPAlgorithm.es256 => _prime256v1Oid,
+      DPoPAlgorithm.es384 => _secp384r1Oid,
+      DPoPAlgorithm.es512 => _secp521r1Oid,
+    };
 
 const String _beginEcPrivateKey = '-----BEGIN EC PRIVATE KEY-----';
 const String _endEcPrivateKey = '-----END EC PRIVATE KEY-----';
@@ -72,10 +72,10 @@ final ECDomainParameters _p521 = jacobianDomain(ECCurve_secp521r1());
 /// comb; P-384 and P-521 through a
 /// Jacobian double-and-add. All three are otherwise pointycastle's curves.
 ECDomainParameters domainFor(DPoPAlgorithm algorithm) => switch (algorithm) {
-  DPoPAlgorithm.es256 => p256(),
-  DPoPAlgorithm.es384 => _p384,
-  DPoPAlgorithm.es512 => _p521,
-};
+      DPoPAlgorithm.es256 => p256(),
+      DPoPAlgorithm.es384 => _p384,
+      DPoPAlgorithm.es512 => _p521,
+    };
 
 /// The algorithm whose curve [parameters] describe, or `null` for any other.
 ///
@@ -147,10 +147,10 @@ SecureRandom _seededRandom() {
 /// }
 /// ```
 String encodeEcPrivateKeyToPem(ECPrivateKey key) => _wrapPem(
-  _beginEcPrivateKey,
-  _endEcPrivateKey,
-  _sec1Of(key).$2.encodedBytes,
-);
+      _beginEcPrivateKey,
+      _endEcPrivateKey,
+      _sec1Of(key).$2.encodedBytes,
+    );
 
 /// Encodes [key] as a PKCS#8 `PRIVATE KEY` PEM (RFC 5958), the SEC 1
 /// structure inside an OCTET STRING.
