@@ -12,7 +12,7 @@
 [![CI](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CtrlAltDevelop/dpop_client/actions/workflows/ci.yml?query=branch%3Amain)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/dpop_client/blob/main/LICENSE)
 [![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/dpop_client/)
-[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.4-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/dpop_client/main)](https://github.com/CtrlAltDevelop/dpop_client/commits/main)
 
 DPoP proof JWTs for Dart, as specified by
@@ -55,8 +55,8 @@ dependencies:
   dpop_client: ">=2.6.0 <3.0.0"
 ```
 
-Requires Dart 3.12.0 or newer, and so any Flutter release shipping that SDK or
-later — Flutter 3.44.0 and up. There is no `flutter` constraint in
+Requires Dart 3.4.0 or newer, and so any Flutter release shipping that SDK or
+later — Flutter 3.22.0 and up. There is no `flutter` constraint in
 `pubspec.yaml`, so the package still resolves in server and CLI projects with no
 Flutter SDK installed.
 

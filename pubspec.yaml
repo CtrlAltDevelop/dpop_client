@@ -18,24 +18,23 @@ topics:
 # No `flutter:` constraint on purpose: the package is pure Dart, and declaring
 # one would make the Flutter SDK mandatory for server and CLI consumers.
 #
-# The floor is Dart 3.12, the SDK every package here is gated on. The runtime
-# dependencies reach further down, so the bound is a house rule rather than
-# something the code needs — one floor across the packages is worth more than
-# a few months of extra reach on each of them.
+# The floor is Dart 3.4, the lowest the runtime dependencies allow: crypto
+# 3.0.4 itself requires it.
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.4.0
 
 dependencies:
   asn1lib: ">=1.6.9 <2.0.0"
-  crypto: ">=3.0.8 <4.0.0"
-  dart_jsonwebtoken: ">=3.4.1 <4.0.0"
+  crypto: ">=3.0.4 <4.0.0"
+  dart_jsonwebtoken: ">=3.2.0 <4.0.0"
   pointycastle: ">=4.0.0 <5.0.0"
-  uuid: ">=4.7.0 <5.0.0"
+  uuid: ">=4.5.0 <5.0.0"
 
-# Dev dependencies do not constrain consumers, so these track current.
+# Dev dependencies do not constrain consumers; the low bounds let the package
+# resolve on the floor SDK.
 dev_dependencies:
-  lints: ">=6.1.0 <7.0.0"
-  test: ">=1.34.0 <2.0.0"
+  lints: ">=3.0.0 <7.0.0"
+  test: ">=1.24.4 <2.0.0"
 
 # The EC private key in the golden fixture is generated, pinned and used only
 # to make signatures deterministic in tests — see the header on the file. The
