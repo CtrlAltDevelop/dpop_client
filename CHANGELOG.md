@@ -1,9 +1,3 @@
-## Unreleased
-
-### Changed
-
-- Lowered the SDK floor to Dart 3.4. Runtime floors are now `crypto` 3.0.4, `dart_jsonwebtoken` 3.2.0 and `uuid` 4.5.0.
-
 ## 2.6.0
 
 ### Added
@@ -22,6 +16,7 @@
 
 ### Changed
 
+- Lowered the SDK floor to Dart 3.4. Runtime floors are now `crypto` 3.0.4, `dart_jsonwebtoken` 3.2.0 and `uuid` 4.5.0.
 - ES384 and ES512 signing is faster; signatures are unchanged.
 - `validateDPoPProof` compares `htm` with the upper-cased `method`, as
   `createProof` writes it. A lower-case `htm` for a lower-case `method` is now
