@@ -48,6 +48,29 @@ void main() {
     expect(seen!.thumbprint, key.thumbprint);
   });
 
+  test('returns the stored key when onRotated rotates again', () async {
+    late final DPoPKeyRotator rotator;
+    DPoPKeyPair? latest;
+    rotator = DPoPKeyRotator(
+      storage: InMemoryDPoPKeyStorage(),
+      onRotated: (DPoPKeyPair? previous, DPoPKeyPair next) async {
+        if (previous == null) {
+          latest = await rotator.rotate();
+        }
+      },
+    );
+    expect((await rotator.current()).thumbprint, latest!.thumbprint);
+  });
+
+  test('fails rather than return a key onRotated cleared', () async {
+    late final DPoPKeyRotator rotator;
+    rotator = DPoPKeyRotator(
+      storage: InMemoryDPoPKeyStorage(),
+      onRotated: (DPoPKeyPair? previous, DPoPKeyPair next) => rotator.clear(),
+    );
+    await expectLater(rotator.current(), throwsStateError);
+  });
+
   test('other callers still wait for onRotated to finish', () async {
     final Completer<void> gate = Completer<void>();
     final DPoPKeyRotator rotator = DPoPKeyRotator(

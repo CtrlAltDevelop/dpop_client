@@ -90,6 +90,8 @@ class DPoPKeyRotator {
   /// Throws a [FormatException] if the stored record cannot be read. The
   /// record is left alone: replacing a key silently would orphan every token
   /// bound to it, so call [clear] if you decide that is what you want.
+  /// Throws a [StateError] if [onRotated] called [clear]; if it rotated
+  /// again, the newest key is returned.
   Future<DPoPKeyPair> current() => _queue.run(() async {
     await _load();
     final DPoPKeyPair? key = _key;
@@ -169,6 +171,11 @@ class DPoPKeyRotator {
     if (callback != null) {
       await _queue.reentrant(() => callback(previous, next));
     }
-    return next;
+    // onRotated may have rotated again, replacing `next`, or cleared.
+    final DPoPKeyPair? live = _key;
+    if (live == null) {
+      throw StateError('onRotated cleared the DPoP key it was called for.');
+    }
+    return live;
   }
 }
