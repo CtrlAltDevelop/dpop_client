@@ -2,7 +2,7 @@ name: dpop_client
 description: >-
   DPoP proof JWTs for Dart (RFC 9449): ES256 and ES384 keys, PEM and JWK
   storage, key rotation, thumbprints, token binding, nonces and a test validator.
-version: 2.5.1
+version: 2.6.0
 homepage: https://ctrlaltdev.me/dpop_client/
 repository: https://github.com/CtrlAltDevelop/dpop_client
 documentation: https://pub.dev/documentation/dpop_client/latest/
