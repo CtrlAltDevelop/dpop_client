@@ -52,7 +52,7 @@ request with a message that names none of them. This package is those details.
 
 ```yaml
 dependencies:
-  dpop_client: ">=2.6.0 <3.0.0"
+  dpop_client: ">=2.6.1 <3.0.0"
 ```
 
 Requires Dart 3.4.0 or newer, and so any Flutter release shipping that SDK or

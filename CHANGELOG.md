@@ -1,3 +1,10 @@
+## 2.6.1
+
+No change to the package's API or behaviour.
+
+- Search engines: canonical URL and clearer description on the published web page.
+- CI: updated the GitHub Actions versions used by the workflows.
+
 ## 2.6.0
 
 ### Added
