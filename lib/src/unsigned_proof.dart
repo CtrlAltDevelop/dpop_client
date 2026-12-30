@@ -28,6 +28,7 @@ class UnsignedProof {
     String? nonce,
     DateTime? issuedAt,
     String? jwtId,
+    Map<String, Object> extraClaims = const <String, Object>{},
   }) {
     if (!url.hasScheme || url.host.isEmpty) {
       // Left alone, this builds an `htu` like `///orders` and signs it without
@@ -41,6 +42,16 @@ class UnsignedProof {
       );
     }
 
+    for (final String name in extraClaims.keys) {
+      if (_ownClaims.contains(name)) {
+        throw ArgumentError.value(
+          name,
+          'claims',
+          'is set by the package and cannot be overridden',
+        );
+      }
+    }
+
     final String id = jwtId ?? const Uuid().v4();
     // Truncated, not rounded: rounding can push `iat` up to half a second
     // into the future, which a server with no clock skew allowance rejects.
@@ -50,6 +61,7 @@ class UnsignedProof {
     final bool hasToken = accessToken != null && accessToken.isNotEmpty;
 
     final Map<String, Object> payload = <String, Object>{
+      ...extraClaims,
       'htm': method.toUpperCase(),
       'htu': htuOf(url),
       'iat': seconds,
@@ -79,6 +91,15 @@ class UnsignedProof {
       accessToken: hasToken ? accessToken : null,
     );
   }
+
+  static const Set<String> _ownClaims = <String>{
+    'htm',
+    'htu',
+    'iat',
+    'jti',
+    'ath',
+    'nonce',
+  };
 
   UnsignedProof._({
     required this.signingInput,

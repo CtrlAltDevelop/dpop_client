@@ -40,6 +40,31 @@ class DPoPChallenge implements Exception {
   DPoPChallenge(Map<String, String> params)
       : params = Map<String, String>.unmodifiable(params);
 
+  /// Builds the challenge a server answers a rejected request with; send
+  /// [toHeaderValue] as `WWW-Authenticate`.
+  ///
+  /// [error] is omitted for a request that carried no credentials. Throws an
+  /// [ArgumentError] for [DPoPErrorCode.other], which has no wire form.
+  factory DPoPChallenge.build({
+    DPoPErrorCode? error,
+    String? errorDescription,
+    Iterable<DPoPAlgorithm> algorithms = DPoPAlgorithm.values,
+    String? realm,
+    String? scope,
+  }) {
+    if (error == DPoPErrorCode.other) {
+      throw ArgumentError.value(error, 'error', 'has no code to send');
+    }
+    return DPoPChallenge(<String, String>{
+      if (realm != null) 'realm': realm,
+      if (error != null) 'error': error.value,
+      if (errorDescription != null) 'error_description': errorDescription,
+      if (scope != null) 'scope': scope,
+      if (algorithms.isNotEmpty)
+        'algs': algorithms.map((DPoPAlgorithm a) => a.jwa).join(' '),
+    });
+  }
+
   /// Reads the first `DPoP` challenge in [header], the value of
   /// `WWW-Authenticate`, which may list other schemes too.
   ///
@@ -76,6 +101,25 @@ class DPoPChallenge implements Exception {
   );
 
   static final RegExp _escape = RegExp(r'\\(.)');
+
+  static final RegExp _name = RegExp('^$_token\$');
+
+  static final RegExp _unsafe = RegExp(r'[^\t\x20-\x7e]');
+
+  /// This challenge as a `WWW-Authenticate` value, `DPoP error="…", …`.
+  ///
+  /// Throws an [ArgumentError] for a parameter name that is not a token, or a
+  /// value outside printable ASCII: a line break would inject a header.
+  String toHeaderValue() {
+    final List<String> parts = <String>[
+      for (final MapEntry<String, String> e in params.entries)
+        if (!_name.hasMatch(e.key) || _unsafe.hasMatch(e.value))
+          throw ArgumentError.value(e.key, 'params', 'cannot go in a header')
+        else
+          '${e.key}="${e.value.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"',
+    ];
+    return parts.isEmpty ? 'DPoP' : 'DPoP ${parts.join(', ')}';
+  }
 
   /// Every auth parameter of the challenge, names in lower case.
   final Map<String, String> params;

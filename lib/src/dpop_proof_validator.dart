@@ -15,7 +15,8 @@ import 'unsigned_proof.dart';
 
 /// One reason [validateDPoPProof] refused a proof.
 enum DPoPProofProblem {
-  /// Not three base64url segments of which the first two are JSON objects.
+  /// Not three base64url segments of which the first two are JSON objects,
+  /// or a header with `crit`: no critical extension is understood here.
   malformed('not a well-formed JWT'),
 
   /// The header's `typ` is not `dpop+jwt`.
@@ -130,9 +131,12 @@ class DPoPProofValidation {
 /// that issuer made and that has not expired.
 ///
 /// This is a **verification aid, not a hardened server library**: it has no
-/// shared replay store and no policy beyond the parameters. [DPoPReplayStore]
-/// is synchronous, so a server running more than one process has to check the
-/// `jti` in `claims` against its shared storage itself.
+/// policy beyond the parameters. [DPoPReplayStore] is synchronous, so a server
+/// running more than one process should use `validateDPoPProofAsync` with a
+/// shared `DPoPAsyncReplayStore`.
+///
+/// Pass [allowedAlgorithms] to accept only the algorithms you advertise; any
+/// other is a [DPoPProofProblem.unsupportedAlgorithm].
 ///
 /// Never throws for bad input; every failure is a [DPoPProofProblem].
 DPoPProofValidation validateDPoPProof(
@@ -149,6 +153,7 @@ DPoPProofValidation validateDPoPProof(
   bool requireTokenBinding = false,
   DPoPReplayStore? replayStore,
   DPoPNonceIssuer? nonceIssuer,
+  Set<DPoPAlgorithm>? allowedAlgorithms,
 }) {
   final DateTime moment = now ?? DateTime.now();
   final List<String> segments = proof.split('.');
@@ -164,12 +169,18 @@ DPoPProofValidation validateDPoPProof(
 
   final List<DPoPProofProblem> problems = <DPoPProofProblem>[];
 
+  // RFC 7515 4.1.11: reject a critical extension we do not understand.
+  if (header.containsKey('crit')) {
+    problems.add(DPoPProofProblem.malformed);
+  }
+
   if (header['typ'] != 'dpop+jwt') {
     problems.add(DPoPProofProblem.badType);
   }
 
   final DPoPAlgorithm? algorithm = DPoPAlgorithm.fromJwa(header['alg']);
-  if (algorithm == null) {
+  if (algorithm == null ||
+      (allowedAlgorithms != null && !allowedAlgorithms.contains(algorithm))) {
     problems.add(DPoPProofProblem.unsupportedAlgorithm);
   }
 
@@ -224,10 +235,7 @@ DPoPProofValidation validateDPoPProof(
       replayStore != null &&
       !replayStore.add(
         claims['jti']! as String,
-        expiresAt: DateTime.fromMillisecondsSinceEpoch(
-          (claims['iat']! as int) * 1000,
-          isUtc: true,
-        ).add(maxAge),
+        expiresAt: _instantOf(claims['iat']! as num).add(maxAge),
         now: moment,
       )) {
     problems.add(DPoPProofProblem.replayed);
@@ -263,7 +271,8 @@ void _checkClaims(
   final Object? jti = claims['jti'];
   if (htm is! String ||
       htu is! String ||
-      iat is! int ||
+      iat is! num ||
+      !iat.isFinite ||
       jti is! String ||
       jti.isEmpty) {
     problems.add(DPoPProofProblem.missingClaim);
@@ -275,14 +284,14 @@ void _checkClaims(
   if (htu is String && htu != UnsignedProof.htuOf(url)) {
     problems.add(DPoPProofProblem.urlMismatch);
   }
-  if (iat is int && iat > _maxEpochSeconds) {
+  if (iat is! num || !iat.isFinite) {
+    // Already reported as a missing claim.
+  } else if (iat > _maxEpochSeconds) {
     problems.add(DPoPProofProblem.notYetValid);
-  } else if (iat is int && iat < -_maxEpochSeconds) {
+  } else if (iat < -_maxEpochSeconds) {
     problems.add(DPoPProofProblem.expired);
-  } else if (iat is int) {
-    final Duration age = now.difference(
-      DateTime.fromMillisecondsSinceEpoch(iat * 1000, isUtc: true),
-    );
+  } else {
+    final Duration age = now.difference(_instantOf(iat));
     if (age > maxAge) {
       problems.add(DPoPProofProblem.expired);
     } else if (age < -clockSkew) {
@@ -305,6 +314,12 @@ void _checkClaims(
 /// The furthest from the epoch, in seconds, that a `DateTime` can hold.
 const int _maxEpochSeconds = 8640000000000;
 
+/// An `iat` in seconds, which RFC 7519 §2 lets carry a fraction.
+DateTime _instantOf(num seconds) => DateTime.fromMillisecondsSinceEpoch(
+      (seconds * 1000).floor(),
+      isUtc: true,
+    );
+
 /// The `cnf.jkt` of a JWT [token], or `null` if it has none that is a string.
 String? _boundJkt(String? token) {
   final List<String> parts = token?.split('.') ?? const <String>[];
@@ -315,10 +330,12 @@ String? _boundJkt(String? token) {
   return jkt is String ? jkt : null;
 }
 
+final RegExp _base64UrlText = RegExp(r'^[A-Za-z0-9_-]*$');
+
 Uint8List? _decodeBytes(String segment) {
   // JOSE is unpadded base64url; refuse anything else so two encodings of one
   // proof cannot both be accepted.
-  if (!RegExp(r'^[A-Za-z0-9_-]*$').hasMatch(segment)) {
+  if (!_base64UrlText.hasMatch(segment)) {
     return null;
   }
   try {

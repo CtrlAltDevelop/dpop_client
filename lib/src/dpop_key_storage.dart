@@ -51,3 +51,37 @@ class InMemoryDPoPKeyStorage implements DPoPKeyStorage {
   @override
   Future<void> delete() async => _value = null;
 }
+
+/// A [DPoPKeyStorage] made of three functions, so wiring up a secure store
+/// takes no class of its own.
+///
+/// ```dart
+/// final storage = CallbackDPoPKeyStorage(
+///   read: () => secure.read(key: 'dpop_key'),
+///   write: (value) => secure.write(key: 'dpop_key', value: value),
+///   delete: () => secure.delete(key: 'dpop_key'),
+/// );
+/// ```
+class CallbackDPoPKeyStorage implements DPoPKeyStorage {
+  /// Creates a storage over the three functions.
+  const CallbackDPoPKeyStorage({
+    required Future<String?> Function() read,
+    required Future<void> Function(String value) write,
+    required Future<void> Function() delete,
+  })  : _read = read,
+        _write = write,
+        _delete = delete;
+
+  final Future<String?> Function() _read;
+  final Future<void> Function(String value) _write;
+  final Future<void> Function() _delete;
+
+  @override
+  Future<String?> read() => _read();
+
+  @override
+  Future<void> write(String value) => _write(value);
+
+  @override
+  Future<void> delete() => _delete();
+}

@@ -112,6 +112,16 @@ void main() {
       expectProblem(check(''), DPoPProofProblem.malformed);
     });
 
+    test('a critical header extension', () {
+      final String token = proof().token;
+      final Map<String, dynamic> header = part(token, 0)
+        ..['crit'] = <String>['zzz'];
+      expectProblem(
+        check(withHeader(token, header)),
+        DPoPProofProblem.malformed,
+      );
+    });
+
     test('a tampered payload fails the signature', () {
       final String token = proof().token;
       final Map<String, dynamic> claims = part(token, 1);

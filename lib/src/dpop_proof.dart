@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// A single DPoP proof JWT, ready to attach to one request.
 ///
 /// A proof is bound to the method and URI it was created for and carries a
@@ -46,6 +48,31 @@ class DPoPProof {
 
   /// Whether this proof carries an `ath` claim binding it to an access token.
   bool get isTokenBound => _accessToken != null;
+
+  /// The JWT header of [token], decoded: `typ`, `alg` and `jwk`. For logs
+  /// and tests; nothing is verified.
+  ///
+  /// Throws a [FormatException] if [token] is not a JWT.
+  Map<String, Object?> get header => _segment(0);
+
+  /// The claims of [token], decoded: `htm`, `htu`, `iat`, `jti` and, when
+  /// present, `ath`, `nonce` and any extra ones. Nothing is verified.
+  ///
+  /// Throws a [FormatException] if [token] is not a JWT.
+  Map<String, Object?> get claims => _segment(1);
+
+  Map<String, Object?> _segment(int index) {
+    final List<String> parts = token.split('.');
+    if (parts.length == 3) {
+      final Object? decoded = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[index]))),
+      );
+      if (decoded is Map<String, dynamic>) {
+        return Map<String, Object?>.unmodifiable(decoded);
+      }
+    }
+    throw const FormatException('The proof token is not a JWT.');
+  }
 
   /// The headers to add to the outgoing request.
   ///
