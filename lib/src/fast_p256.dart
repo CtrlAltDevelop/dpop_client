@@ -514,3 +514,30 @@ BigInt _scalarOf(List<int> bytes) {
   }
   return value;
 }
+
+/// Verifies an ECDSA signature `(r, s)` over the hash [digest] on a NIST curve
+/// with `a == -3` and a hash no wider than the group order (P-384 with
+/// SHA-384, P-521 with SHA-512), both products in Jacobian coordinates.
+///
+/// [domain] must come from [jacobianDomain] and [q] be a point on its curve.
+bool verifyJacobian(
+  ECDomainParameters domain,
+  ECPoint q,
+  List<int> digest,
+  BigInt r,
+  BigInt s,
+) {
+  final BigInt n = domain.n;
+  if (r.sign <= 0 || r >= n || s.sign <= 0 || s >= n || q.isInfinity) {
+    return false;
+  }
+  final BigInt w = s.modInverse(n);
+  final _JacobianGenerator point = _JacobianGenerator(
+    domain.curve as fp.ECCurve,
+    q.x as fp.ECFieldElement?,
+    q.y as fp.ECFieldElement?,
+  );
+  final ECPoint sum =
+      ((domain.G * ((_scalarOf(digest) * w) % n))! + point * ((r * w) % n))!;
+  return !sum.isInfinity && sum.x!.toBigInteger()! % n == r;
+}

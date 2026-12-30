@@ -319,10 +319,12 @@ String? _boundJkt(String? token) {
   return jkt is String ? jkt : null;
 }
 
+final RegExp _base64UrlText = RegExp(r'^[A-Za-z0-9_-]*$');
+
 Uint8List? _decodeBytes(String segment) {
   // JOSE is unpadded base64url; refuse anything else so two encodings of one
   // proof cannot both be accepted.
-  if (!RegExp(r'^[A-Za-z0-9_-]*$').hasMatch(segment)) {
+  if (!_base64UrlText.hasMatch(segment)) {
     return null;
   }
   try {

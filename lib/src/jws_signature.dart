@@ -85,12 +85,21 @@ bool verifyJws(
     case DPoPAlgorithm.es256:
       return verifyP256(key, message, r, s);
     case DPoPAlgorithm.es384:
-      final ECDSASigner verifier = ECDSASigner(SHA384Digest())
-        ..init(false, PublicKeyParameter<ECPublicKey>(key));
-      return verifier.verifySignature(message, ECSignature(r, s));
+      return _verifyLarge(algorithm, key, SHA384Digest(), message, r, s);
     case DPoPAlgorithm.es512:
-      final ECDSASigner verifier = ECDSASigner(SHA512Digest())
-        ..init(false, PublicKeyParameter<ECPublicKey>(key));
-      return verifier.verifySignature(message, ECSignature(r, s));
+      return _verifyLarge(algorithm, key, SHA512Digest(), message, r, s);
   }
+}
+
+bool _verifyLarge(
+  DPoPAlgorithm algorithm,
+  ECPublicKey key,
+  Digest digest,
+  Uint8List message,
+  BigInt r,
+  BigInt s,
+) {
+  final ECPoint? q = key.Q;
+  return q != null &&
+      verifyJacobian(domainFor(algorithm), q, digest.process(message), r, s);
 }
