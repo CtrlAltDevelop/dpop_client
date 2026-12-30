@@ -130,9 +130,12 @@ class DPoPProofValidation {
 /// that issuer made and that has not expired.
 ///
 /// This is a **verification aid, not a hardened server library**: it has no
-/// shared replay store and no policy beyond the parameters. [DPoPReplayStore]
-/// is synchronous, so a server running more than one process has to check the
-/// `jti` in `claims` against its shared storage itself.
+/// policy beyond the parameters. [DPoPReplayStore] is synchronous, so a server
+/// running more than one process should use `validateDPoPProofAsync` with a
+/// shared `DPoPAsyncReplayStore`.
+///
+/// Pass [allowedAlgorithms] to accept only the algorithms you advertise; any
+/// other is a [DPoPProofProblem.unsupportedAlgorithm].
 ///
 /// Never throws for bad input; every failure is a [DPoPProofProblem].
 DPoPProofValidation validateDPoPProof(
@@ -149,6 +152,7 @@ DPoPProofValidation validateDPoPProof(
   bool requireTokenBinding = false,
   DPoPReplayStore? replayStore,
   DPoPNonceIssuer? nonceIssuer,
+  Set<DPoPAlgorithm>? allowedAlgorithms,
 }) {
   final DateTime moment = now ?? DateTime.now();
   final List<String> segments = proof.split('.');
@@ -169,7 +173,8 @@ DPoPProofValidation validateDPoPProof(
   }
 
   final DPoPAlgorithm? algorithm = DPoPAlgorithm.fromJwa(header['alg']);
-  if (algorithm == null) {
+  if (algorithm == null ||
+      (allowedAlgorithms != null && !allowedAlgorithms.contains(algorithm))) {
     problems.add(DPoPProofProblem.unsupportedAlgorithm);
   }
 

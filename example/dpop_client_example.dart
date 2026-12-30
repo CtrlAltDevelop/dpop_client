@@ -96,4 +96,20 @@ void main() {
   // A proof with no access token carries no Authorization header, matching
   // the absent `ath` claim.
   print('\ntoken request headers: ${tokenProof.headers().keys.toList()}');
+
+  // 7. The server's side of the same request. A real one also verifies the
+  //    access token itself.
+  final result = validateDPoPRequest(
+    method: 'POST',
+    url: url,
+    headers: retried.headers(),
+    expectedJkt: restored.thumbprint,
+  );
+  print('\nserver accepts it: ${result.isValid}');
+  final refused = validateDPoPRequest(
+    method: 'POST',
+    url: url,
+    headers: const {'Authorization': 'Bearer $accessToken'},
+  );
+  print('bearer downgrade -> ${refused.challenge?.toHeaderValue()}');
 }

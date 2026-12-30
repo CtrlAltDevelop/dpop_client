@@ -14,6 +14,10 @@ import 'encoding.dart';
 class DPoPNonceIssuer {
   /// Creates an issuer over [secret], at least 32 bytes from a secure source.
   ///
+  /// To change the secret without rejecting nonces already handed out, pass
+  /// the old one in [previousSecrets]: it verifies but never issues. Drop it
+  /// once [ttl] has passed.
+  ///
   /// [ttl] must be positive. [clockSkew] allows for a sibling server whose
   /// clock is ahead. [clock] is for tests.
   DPoPNonceIssuer({
@@ -21,7 +25,12 @@ class DPoPNonceIssuer {
     this.ttl = const Duration(minutes: 5),
     this.clockSkew = const Duration(seconds: 5),
     DateTime Function()? clock,
+    List<List<int>> previousSecrets = const <List<int>>[],
   })  : _hmac = Hmac(sha256, _checked(secret)),
+        _previous = <Hmac>[
+          for (final List<int> old in previousSecrets)
+            Hmac(sha256, _checked(old)),
+        ],
         _clock = clock ?? DateTime.now {
     if (ttl <= Duration.zero) {
       throw ArgumentError.value(ttl, 'ttl', 'must be positive');
@@ -48,6 +57,7 @@ class DPoPNonceIssuer {
   final Duration clockSkew;
 
   final Hmac _hmac;
+  final List<Hmac> _previous;
   final DateTime Function() _clock;
   final Random _random = Random.secure();
 
@@ -61,7 +71,7 @@ class DPoPNonceIssuer {
     final String random = base64UrlUnpadded(<int>[
       for (int i = 0; i < _randomBytes; i++) _random.nextInt(256),
     ]);
-    return '$seconds.$random.${_mac('$seconds.$random')}';
+    return '$seconds.$random.${_mac(_hmac, '$seconds.$random')}';
   }
 
   /// Whether this secret issued [nonce] no longer than [ttl] before [now].
@@ -70,15 +80,11 @@ class DPoPNonceIssuer {
     if (match == null) {
       return false;
     }
-    final String expected = _mac('${match[1]}.${match[2]}');
+    final String input = '${match[1]}.${match[2]}';
     final String given = match[3]!;
-    if (expected.length != given.length) {
-      return false;
-    }
-    // Every character is compared, so timing does not reveal a prefix.
-    int difference = 0;
-    for (int i = 0; i < expected.length; i++) {
-      difference |= expected.codeUnitAt(i) ^ given.codeUnitAt(i);
+    bool genuine = _sameText(_mac(_hmac, input), given);
+    for (final Hmac old in _previous) {
+      genuine = _sameText(_mac(old, input), given) || genuine;
     }
     final Duration age = (now ?? _clock()).difference(
       DateTime.fromMillisecondsSinceEpoch(
@@ -86,9 +92,21 @@ class DPoPNonceIssuer {
         isUtc: true,
       ),
     );
-    return difference == 0 && age <= ttl && age >= -clockSkew;
+    return genuine && age <= ttl && age >= -clockSkew;
   }
 
-  String _mac(String input) =>
-      base64UrlUnpadded(_hmac.convert(utf8.encode('dpop-nonce.$input')).bytes);
+  static String _mac(Hmac hmac, String input) =>
+      base64UrlUnpadded(hmac.convert(utf8.encode('dpop-nonce.$input')).bytes);
+
+  /// Every character is compared, so timing does not reveal a prefix.
+  static bool _sameText(String expected, String given) {
+    if (expected.length != given.length) {
+      return false;
+    }
+    int difference = 0;
+    for (int i = 0; i < expected.length; i++) {
+      difference |= expected.codeUnitAt(i) ^ given.codeUnitAt(i);
+    }
+    return difference == 0;
+  }
 }
