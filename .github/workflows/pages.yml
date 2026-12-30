@@ -1,17 +1,13 @@
-# Publishes the demo in example/web to
-# https://ctrlaltdev.me/dpop_client/ when a pull request is merged
-# into main. Repo Settings → Pages → Source must be "GitHub Actions".
-#
-# The job is not shared from CtrlAltDevelop/ci-workflows the way the Flutter
-# one is: this is a pure Dart package, so the demo is `dart compile js` rather
-# than `flutter build web`, and it is three lines. Move it there if a second
-# package needs the same.
+# Deploys the demo after a release has been published to pub.dev. workflow_run
+# runs on main, which the github-pages environment requires.
+# Repo Settings → Pages → Source must be "GitHub Actions".
 
 name: Pages
 
 on:
-  push:
-    branches: [main]
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
 
 concurrency:
   group: pages
@@ -21,6 +17,7 @@ permissions: {}
 
 jobs:
   build:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     name: Compile the demo
     runs-on: ubuntu-latest
     permissions:
