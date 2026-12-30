@@ -136,7 +136,11 @@ class DPoPSignerRotator {
       final Object? keyId = record['keyId'];
       final Object? created = record['createdAt'];
       final Object? previous = record['previousThumbprint'];
-      if (keyId is String && created is int && previous is String?) {
+      if (keyId is String &&
+          created is int &&
+          created >= -8640000000000000 &&
+          created <= 8640000000000000 &&
+          previous is String?) {
         return (
           keyId: keyId,
           createdAt: DateTime.fromMillisecondsSinceEpoch(created, isUtc: true),
@@ -191,9 +195,14 @@ class DPoPSignerRotator {
           'previousThumbprint': previousThumbprint,
         }),
       );
-    } on Object {
-      await provider.delete(keyId);
-      rethrow;
+    } on Object catch (error, stack) {
+      try {
+        await provider.delete(keyId);
+      } on Object {
+        // Why the key could not be used matters more than why the cleanup
+        // after it failed.
+      }
+      Error.throwWithStackTrace(error, stack);
     }
     _signer = next;
     _keyId = keyId;

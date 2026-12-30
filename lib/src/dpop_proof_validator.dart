@@ -224,10 +224,7 @@ DPoPProofValidation validateDPoPProof(
       replayStore != null &&
       !replayStore.add(
         claims['jti']! as String,
-        expiresAt: DateTime.fromMillisecondsSinceEpoch(
-          (claims['iat']! as int) * 1000,
-          isUtc: true,
-        ).add(maxAge),
+        expiresAt: _instantOf(claims['iat']! as num).add(maxAge),
         now: moment,
       )) {
     problems.add(DPoPProofProblem.replayed);
@@ -263,7 +260,8 @@ void _checkClaims(
   final Object? jti = claims['jti'];
   if (htm is! String ||
       htu is! String ||
-      iat is! int ||
+      iat is! num ||
+      !iat.isFinite ||
       jti is! String ||
       jti.isEmpty) {
     problems.add(DPoPProofProblem.missingClaim);
@@ -275,14 +273,14 @@ void _checkClaims(
   if (htu is String && htu != UnsignedProof.htuOf(url)) {
     problems.add(DPoPProofProblem.urlMismatch);
   }
-  if (iat is int && iat > _maxEpochSeconds) {
+  if (iat is! num || !iat.isFinite) {
+    // Already reported as a missing claim.
+  } else if (iat > _maxEpochSeconds) {
     problems.add(DPoPProofProblem.notYetValid);
-  } else if (iat is int && iat < -_maxEpochSeconds) {
+  } else if (iat < -_maxEpochSeconds) {
     problems.add(DPoPProofProblem.expired);
-  } else if (iat is int) {
-    final Duration age = now.difference(
-      DateTime.fromMillisecondsSinceEpoch(iat * 1000, isUtc: true),
-    );
+  } else {
+    final Duration age = now.difference(_instantOf(iat));
     if (age > maxAge) {
       problems.add(DPoPProofProblem.expired);
     } else if (age < -clockSkew) {
@@ -304,6 +302,12 @@ void _checkClaims(
 
 /// The furthest from the epoch, in seconds, that a `DateTime` can hold.
 const int _maxEpochSeconds = 8640000000000;
+
+/// An `iat` in seconds, which RFC 7519 §2 lets carry a fraction.
+DateTime _instantOf(num seconds) => DateTime.fromMillisecondsSinceEpoch(
+      (seconds * 1000).floor(),
+      isUtc: true,
+    );
 
 /// The `cnf.jkt` of a JWT [token], or `null` if it has none that is a string.
 String? _boundJkt(String? token) {

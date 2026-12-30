@@ -57,6 +57,9 @@ class DPoPKeyRotator {
 
   static const int _recordVersion = 1;
 
+  /// The furthest from the epoch a `DateTime` can hold.
+  static const int _maxEpochMilliseconds = 8640000000000000;
+
   /// Where the key is kept.
   final DPoPKeyStorage storage;
 
@@ -137,6 +140,7 @@ class DPoPKeyRotator {
       final Object? previous = record['previousThumbprint'];
       if (jwk is! Map<String, dynamic> ||
           created is! int ||
+          created.abs() > _maxEpochMilliseconds ||
           (previous != null && previous is! String)) {
         throw const FormatException('record is missing members');
       }
@@ -144,12 +148,17 @@ class DPoPKeyRotator {
       _createdAt = DateTime.fromMillisecondsSinceEpoch(created, isUtc: true);
       _previousThumbprint = previous as String?;
     } on FormatException catch (error) {
-      throw FormatException(
-        'The stored DPoP key could not be read: ${error.message}. Call '
-        'clear() to discard it and start with a new key.',
-      );
+      throw _unreadable(error.message);
+    } on ArgumentError catch (error) {
+      // A JWK whose public coordinates do not belong to its `d`.
+      throw _unreadable('${error.message}');
     }
   }
+
+  static FormatException _unreadable(String why) => FormatException(
+        'The stored DPoP key could not be read: $why. Call clear() to discard '
+        'it and start with a new key.',
+      );
 
   Future<DPoPKeyPair> _generate() async {
     final DPoPKeyPair? previous = _key;
