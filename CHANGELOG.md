@@ -18,6 +18,8 @@
 
 ### Fixed
 
+- `validateDPoPProof` rejects a header with `crit` (RFC 7515 4.1.11) as
+  `malformed`.
 - A stored key record with contradicting coordinates or an impossible
   `createdAt` now throws the documented `FormatException`.
 - `validateDPoPProof` accepts a fractional `iat`, which RFC 7519 allows.

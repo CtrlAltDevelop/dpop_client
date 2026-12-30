@@ -15,7 +15,8 @@ import 'unsigned_proof.dart';
 
 /// One reason [validateDPoPProof] refused a proof.
 enum DPoPProofProblem {
-  /// Not three base64url segments of which the first two are JSON objects.
+  /// Not three base64url segments of which the first two are JSON objects,
+  /// or a header with `crit`: no critical extension is understood here.
   malformed('not a well-formed JWT'),
 
   /// The header's `typ` is not `dpop+jwt`.
@@ -167,6 +168,11 @@ DPoPProofValidation validateDPoPProof(
   }
 
   final List<DPoPProofProblem> problems = <DPoPProofProblem>[];
+
+  // RFC 7515 4.1.11: reject a critical extension we do not understand.
+  if (header.containsKey('crit')) {
+    problems.add(DPoPProofProblem.malformed);
+  }
 
   if (header['typ'] != 'dpop+jwt') {
     problems.add(DPoPProofProblem.badType);
