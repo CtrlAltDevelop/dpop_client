@@ -400,6 +400,57 @@ Go and WebCrypto tooling.
 implement `DPoPSignerProvider` (`generate`, `load`, `delete`) over the
 keystore, and only the key's id is stored.
 
+**A whole request, client side.** `sendRequest` signs, sends and retries once
+when the server asks for a nonce:
+
+```dart
+final response = await client.sendRequest<http.Response>(
+  url: url,
+  method: 'GET',
+  accessToken: accessToken,
+  send: (headers) => http.get(url, headers: headers),
+  statusOf: (r) => r.statusCode,
+  headersOf: (r) => r.headers,
+);
+```
+
+**A whole request, server side.** `validateDPoPRequest` checks the headers, the
+proof and that the token names the proof's key. Verify the access token itself
+(signature, expiry, scope) separately.
+
+```dart
+final result = validateDPoPRequest(
+  method: request.method,
+  url: request.requestedUri, // absolute, not the relative request.url
+  headers: request.headers,
+  replayStore: replays,
+);
+if (!result.isValid) {
+  response.statusCode = 401;
+  response.headers['WWW-Authenticate'] = result.challenge!.toHeaderValue();
+}
+```
+
+`DPoPChallenge.build` writes a challenge of your own. For several processes,
+implement `DPoPAsyncReplayStore` and use `validateDPoPProofAsync`;
+`validateDPoPRequest` itself takes only the in-process `DPoPReplayStore`.
+`allowedAlgorithms:` narrows what is accepted, and
+`DPoPNonceIssuer(secret: fresh, previousSecrets: [old])` rotates the nonce
+secret without rejecting nonces in flight.
+
+**Token responses.** A server that ignored your proof answers `Bearer`:
+
+```dart
+final tokens = DPoPTokenResponse.fromJson(jsonDecode(response.body));
+tokens.ensureBoundTo(keyPair.thumbprint); // throws StateError
+```
+
+**Smaller things.** `client.createProofWithClaims(claims: {...})` adds claims of
+your own; `proof.header` and `proof.claims` decode a proof for logs and tests;
+`CallbackDPoPKeyStorage` wraps a secure store in three functions;
+`DPoPIssuerKeys.clearAll()` drops every issuer's key on sign-out; and
+`dpopWarmUp()` builds the signing table before the first request needs it.
+
 ## Three details this package gets right
 
 Each is easy to get wrong by hand, and none produces a diagnosable error when
@@ -462,8 +513,7 @@ from a Jacobian double-and-add with mixed additions that divides once at the
 end. **~1.0 ms against ~4.1 ms** for pointycastle's `ECDSASigner` on the Dart
 VM, and the tests check every verdict against it, including corrupted
 signatures and out-of-range scalars. ES384 and ES512 sign with the same
-Jacobian ladder, without the comb; verifying them is pointycastle's own, so
-slower.
+Jacobian ladder, without the comb, and verify with it too.
 
 ## Verifying a proof
 
@@ -492,8 +542,8 @@ throwing. Pass `expectedJkt` to require the proof's key to have that
 thumbprint, or `requireTokenBinding: true` (with `accessToken`) to require the
 token's `cnf.jkt` to name the proof's key; either mismatch is
 `DPoPProofProblem.keyMismatch`, and the binding check fails closed for an
-opaque or unbound token. It is a verification **aid**, not a hardened server: it has no
-shared replay store, which belongs with the server. If
+opaque or unbound token. It is a verification **aid**, not a hardened server: the shared
+replay store behind `validateDPoPProofAsync` is yours to provide. If
 you write a verifier on `dart_jsonwebtoken`, note that `JWT.verify` rejects a
 proof unless you pass `checkHeaderType: false` — a DPoP proof is typed
 `dpop+jwt`, not `JWT`.

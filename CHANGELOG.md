@@ -1,3 +1,33 @@
+## Unreleased
+
+### Added
+
+- `validateDPoPRequest` checks a whole incoming request (headers, `DPoP`
+  scheme, proof, key binding) and returns the challenge to answer with.
+- `DPoPChallenge.build` and `toHeaderValue` write `WWW-Authenticate`.
+- `validateDPoPProofAsync` and `DPoPAsyncReplayStore` for a replay store shared
+  by several processes.
+- `allowedAlgorithms:` on `validateDPoPProof`.
+- `previousSecrets:` on `DPoPNonceIssuer`, to rotate its secret.
+- `sendRequest` on both clients: sign, send, retry once for a nonce.
+- `createProofWithClaims` on both clients.
+- `DPoPProof.header` and `DPoPProof.claims`.
+- `DPoPTokenResponse`, which catches a `Bearer` downgrade.
+- `dpopWarmUp`, `CallbackDPoPKeyStorage`, `DPoPIssuerKeys.clearAll` and
+  `DPoPIssuerKeys.issuers`.
+
+### Fixed
+
+- A stored key record with contradicting coordinates or an impossible
+  `createdAt` now throws the documented `FormatException`.
+- `validateDPoPProof` accepts a fractional `iat`, which RFC 7519 allows.
+- `DPoPSignerRotator` reports why a new key failed even if deleting it fails
+  too.
+
+### Performance
+
+- ES384 and ES512 verification is about three times faster on the Dart VM.
+
 ## 2.6.1
 
 No change to the package's API or behaviour.
